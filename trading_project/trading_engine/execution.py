@@ -142,7 +142,7 @@ class ExecutionPlanner:
 
         # ── 4. Compute entry specifications ───────────────────────────────────
         entry_spec = self._compute_entry_spec(
-            direction, entry_px, sl, tp, atr, best, df, i, r_prob, c_prob
+            trade, direction, entry_px, sl, tp, atr, best, df, i, r_prob, c_prob
         )
 
         # ── 5. Alternative scenario ───────────────────────────────────────────
@@ -484,12 +484,62 @@ class ExecutionPlanner:
 
         # Tier-A + LIMIT was the worst observed combination (Avg -$6.76 in holdout).
         # High-conviction setups need immediate execution, not a wait-for-retrace plan.
+        # Exception: for COMPRESSION_SQUEEZE, BALANCED_ROTATION, and strong
+        # TRENDING retracement edges the timing failures may be market entries
+        # chosen too aggressively. Allow LIMIT for these setups when retracement
+        # is the dominant near-term scenario.
         if trade.get("setup_tier") == "A":
-            score *= 0.35
+            if sub_clf_exec not in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION"):
+                if not (sub_clf_exec == "TRENDING" and r_prob > 0.58 and c_prob < r_prob + 0.12):
+                    score *= 0.35
+        if sub_clf_exec == "TRENDING" and r_prob > 0.58 and c_prob < r_prob + 0.12:
+            score *= 1.30
+        # For COMPRESSION_SQUEEZE, the worst losses are often MARKET timing losses
+        # where the setup is extended and retrace is still expected. Give LIMIT a
+        # stronger relative chance on high r_prob / weak continuation cases.
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and r_prob > 0.58 and c_prob < r_prob + 0.08:
+            score *= 1.25
+
+        # Limit should be more conservative on TRENDING A pullbacks if
+        # continuation only marginally exceeds retracement.
+        if sub_clf_exec == "TRENDING" and trade.get("setup_tier") == "A" and c_prob > r_prob and c_prob < r_prob + 0.10:
+            score *= 0.45
+
+        # For COMPRESSION_SQUEEZE, Tier-A mixed structure setups with weak continuation
+        # should avoid aggressive LIMIT sizing.
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "A" and c_prob < 0.55 and \
+           ("MIXED" in trade.get("struct_label", "") or "WEAK" in trade.get("struct_label", "")):
+            score *= 0.30
+
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "A" and \
+           ("MIXED" in trade.get("struct_label", "") or "WEAK" in trade.get("struct_label", "")) and \
+           c_prob < r_prob + 0.12:
+            score *= 0.30
+
+        if sub_clf_exec == "TRENDING" and trade.get("setup_tier") == "A" and r_prob > 0.62 and c_prob < r_prob + 0.10:
+            score *= 1.45
+
+        # For COMPRESSION_SQUEEZE Tier-B sweep+reclaim cases with only modest continuation,
+        # LIMIT is often too early.
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and c_prob < r_prob + 0.15:
+            score *= 0.50
+
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and \
+           ("WEAK" in trade.get("struct_label", "") or "MIXED" in trade.get("struct_label", "")) and c_prob < 0.65:
+            score *= 3.5
+
         # Sweep+reclaim: price already showed its hand — waiting for a retracement is
         # dangerous because the move has already started. MARKET or STOP is better.
         if trade.get("sweep_reclaim", False):
-            score *= 0.25
+            if sub_clf_exec == "COMPRESSION_SQUEEZE":
+                score *= 0.50
+            elif sub_clf_exec == "TRENDING" and r_prob > 0.58 and c_prob < r_prob + 0.12:
+                # In TRENDING, sweep_reclaim can still be followed by a healthy
+                # pullback. Don't cripple LIMIT as severely when retracement is the
+                # stronger near-term thesis.
+                score *= 0.55
+            else:
+                score *= 0.25
 
         # ITER_05: r_prob gate — LIMIT should only appear when retracement is
         # genuinely expected. Currently r_prob averages ~0.58 across all trades,
@@ -504,9 +554,27 @@ class ExecutionPlanner:
         # This does not eliminate LIMIT — it reserves it for bars where the market
         # has genuinely extended and a pullback is the most probable next move.
         r_gate = float(np.clip((r_prob - 0.45) / 0.27, 0.0, 1.0))
+        # Boost LIMIT for cases where historical analysis shows MARKET entries
+        # are entering too early (dir-right losses) for CS/BR/ACCELERATING
+        sub_clf_exec = trade.get("sub_classifier", "")
+        htf_exec = float(trade.get("htf_slope", 0.5))
+        if sub_clf_exec in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
+            # stronger HTF-based boost for COMPRESSION_SQUEEZE; slightly wider HTF window
+            if (direction == "LONG" and htf_exec < 0.45) or (direction == "SHORT" and htf_exec > 0.55):
+                boost = 1.9 if sub_clf_exec == "COMPRESSION_SQUEEZE" else 1.3
+                score *= boost
+
+        # For COMPRESSION_SQUEEZE Tier-B cases, the current gate is too strict:
+        # many low-risk retracement entries still outperform MARKET when the
+        # continuation edge is modest. Relax the limit gate slightly for those trade
+        # types so LIMIT can compete when the trade is not a strong trend continuation.
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and c_prob < 0.70:
+            score *= 1.45
+
         score *= r_gate
 
         return float(np.clip(score, 0.0, 1.0))
+
 
     # ── Market Score ──────────────────────────────────────────────────────────
 
@@ -539,14 +607,18 @@ class ExecutionPlanner:
         time_pressure = late_session * 0.3
 
         # Penalise when retracement is very high (patience would help)
-        ret_penalty = r_prob * 0.3
+        ret_penalty = r_prob * 0.4
 
         score = 0.4 * base + 0.25 * sweep_bonus + 0.15 * bos_bonus \
                 + 0.20 * time_pressure - 0.20 * ret_penalty
 
-        # Tier-A: momentum is clear — don't risk missing the move by waiting
+        # Tier-A: momentum is clear — don't risk missing the move by waiting.
+        # Reduce the bonus for TRENDING bars when retracement is still strongly present.
         if trade.get("setup_tier") == "A":
-            score = score + 0.12
+            if trade.get("sub_classifier") == "TRENDING" and c_prob < r_prob + 0.18:
+                score += 0.06
+            else:
+                score += 0.12
 
         # ── ITER_12: ACCELERATING regime market penalty ───────────────────────
         # Evidence: TRENDING_DOWN ACCELERATING SHORT MARKET: WR=10%, 7/10 TIMING.
@@ -560,6 +632,53 @@ class ExecutionPlanner:
             _dir_mkt = trade.get("direction", "")
             if not (_mr_mkt == "TRENDING_UP" and _dir_mkt == "LONG"):
                 score *= 0.75   # yield to LIMIT for ACCELERATING non-uptrend-LONG cases
+
+        # ── TRENDING Market caution ────────────────────────────────────────
+        # When a TRENDING setup still shows strong retracement evidence, avoid
+        # choosing MARKET too aggressively.
+        if _sub_clf_mkt == "TRENDING":
+            if r_prob > 0.62 and c_prob < r_prob + 0.08:
+                score *= 0.10
+            elif r_prob > 0.58 and c_prob < r_prob + 0.10:
+                score *= 0.18
+            elif c_prob < r_prob + 0.16:
+                score *= 0.35
+
+        # ── TRENDING A limitation bonus ────────────────────────────────────
+        if trade.get("setup_tier") == "A" and _sub_clf_mkt == "TRENDING" and \
+           r_prob > 0.62 and c_prob < r_prob + 0.10:
+            score *= 0.70
+
+        # ── ITER_15: Penalise MARKET when HTF contradicts for CS/BR setups
+        # Root cause: many MARKET entries in COMPRESSION_SQUEEZE/BALANCED_ROTATION
+        # with contra-HTF result in MAE> MFE (entered too early). Prefer LIMIT.
+        _htf_mkt = float(trade.get("htf_slope", 0.5))
+        if _sub_clf_mkt in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION"):
+            # Require a clearer continuation edge for MARKET on COMPRESSION_SQUEEZE:
+            # MARKET only allowed when continuation exceeds retracement by >= 0.10
+            try:
+                if _sub_clf_mkt == "COMPRESSION_SQUEEZE":
+                    if c_prob < r_prob + 0.10:
+                        score *= 0.25 if r_prob > 0.55 else 0.35
+                    if r_prob > 0.55 and c_prob < r_prob + 0.15:
+                        score *= 0.50
+                    if trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and \
+                       ("WEAK" in trade.get("struct_label", "") or "MIXED" in trade.get("struct_label", "")) and c_prob < 0.65:
+                        score *= 0.15
+                else:
+                    if (trade.get("direction") == "LONG" and _htf_mkt < 0.40) or \
+                       (trade.get("direction") == "SHORT" and _htf_mkt > 0.60):
+                        score *= 0.45
+                # additional penalty when retracement probability strongly favors waiting
+                if _sub_clf_mkt == "COMPRESSION_SQUEEZE" and r_prob > 0.55 and c_prob < 0.72:
+                    score *= 0.55
+                if _sub_clf_mkt == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and c_prob < r_prob + 0.20:
+                    score *= 0.25
+            except Exception:
+                pass
+
+        if _sub_clf_mkt == "TRENDING" and trade.get("setup_tier") == "A" and c_prob > r_prob + 0.05:
+            score += 0.08
 
         return float(np.clip(score, 0.0, 1.0))
 
@@ -735,6 +854,14 @@ class ExecutionPlanner:
         # room_score: 0 at ≤ 1.0 ATR of runway, 1.0 at ≥ 2.5 ATR of runway
         room_score = float(np.clip((room - 1.0) / 1.5, 0.0, 1.0))
 
+        struct_label = trade.get("struct_label", "")
+        unclear_structure = float("MIXED" in struct_label or "WEAK" in struct_label) * 0.3
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+
+        # ── ADDITION: Tighten STOP gating for COMPRESSION_SQUEEZE
+        # After review of timing-losses, require stronger evidence before choosing STOP
+        # for COMPRESSION_SQUEEZE: prefer STOP only when deep_squeeze is high OR
+        # when execution confidence (location + exec_confidence proxy) is acceptable.
         # ── ITER_08: location_score — structural location quality ─────────────
         # Already computed by the analysis engine; measures whether the current
         # bar is at a structurally significant location (premium/discount zone,
@@ -743,7 +870,6 @@ class ExecutionPlanner:
         # Evidence: strongest single numerical discriminator between HO STOP wins
         # and losses — winners avg 90.6, losers avg 55.9 (delta +34.7 points).
         # Normalise to [0, 1] for use as a formula component.
-        location_adj = float(trade.get("location_score", 50.0)) / 100.0
 
         # ── ITER_08: STOP formula — add location_adj, rebalance weights ────────
         # Weights: deep_squeeze + persist      ≈ 0.33 (compression quality)
@@ -816,6 +942,21 @@ class ExecutionPlanner:
         if sub_clf == "TRENDING":
             score *= 0.10
 
+        if sub_clf == "COMPRESSION_SQUEEZE" and r_prob >= c_prob and c_prob < r_prob + 0.15:
+            score *= 0.18
+            if trade.get("setup_tier") == "B" and location_adj < 0.85:
+                score *= 0.65
+
+        if sub_clf == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and \
+           ("WEAK" in trade.get("struct_label", "") or "MIXED" in trade.get("struct_label", "")) and c_prob < 0.65:
+            score *= 0.28
+
+        if sub_clf == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B":
+            if c_prob < 0.65 and location_adj < 0.80:
+                score *= 0.25
+            elif c_prob < r_prob + 0.12:
+                score *= 0.40
+
         # ── ITER_07: Sweep+reclaim penalty ────────────────────────────────────
         # A sweep+reclaim bar has ALREADY confirmed reversal direction via price
         # action: the sweep of a liquidity level AND the reclaim above/below it
@@ -858,7 +999,7 @@ class ExecutionPlanner:
     # ── Entry Specification ───────────────────────────────────────────────────
 
     def _compute_entry_spec(
-        self, direction: str, entry_px: float, sl: float, tp: float,
+        self, trade: dict, direction: str, entry_px: float, sl: float, tp: float,
         atr: float, exec_type: str,
         df: pd.DataFrame, i: int, r_prob: float, c_prob: float
     ) -> dict:
@@ -876,8 +1017,10 @@ class ExecutionPlanner:
         elif exec_type == "LIMIT":
             # Compute optimal limit level using retracement probability
             # Higher r_prob → aim for a deeper retrace
-            # Base retracement: 0.25-0.65 ATR back from entry
-            retrace_atr = 0.25 + r_prob * 0.40   # 0.25 ATR (low prob) to 0.65 ATR (high prob)
+            # Base retracement: 0.30-0.75 ATR back from entry
+            retrace_atr = 0.30 + r_prob * 0.45   # 0.30 ATR (low prob) to 0.75 ATR (high prob)
+            if trade.get("sub_classifier") == "COMPRESSION_SQUEEZE":
+                retrace_atr = 0.35 + r_prob * 0.55
             retrace_dist = retrace_atr * atr
 
             # Also check for FVG or structural level

@@ -414,6 +414,48 @@ class DynamicOpportunityScorer:
                 float(np.clip(score_long  * 1.08, 0.0, 1.0)),   # SHORT = fade bullish spike
             )
 
+        # ── ITER_15 (NEW): Strong contradiction flip
+        # Root cause observed in loss analysis: when multiple independent
+        # validators (rejection label, HTF slope, and structural location)
+        # point to the opposite direction, the scorer still sometimes
+        # selects the original direction due to accumulated small bonuses.
+        # This causes repeated "wrong direction" trades where SL hits first.
+        #
+        # Fix: when an explicit rejection label signals the opposite side AND
+        # the HTF slope strongly contradicts the currently favoured direction
+        # (htf < 0.38 for LONG candidates, htf > 0.62 for SHORT candidates),
+        # boost the opposite score and reduce the favoured score to flip the
+        # selection decisively. This implements the user's requirement to
+        # correct wrong-direction failures by changing the decision logic.
+        rej_lbl = beh.get("rejection_label", "")
+        # LONG chosen but clear bearish evidence → flip toward SHORT
+        # (fixed HTF polarity checks: low htf -> bearish, high htf -> bullish)
+        if score_long > score_short:
+            if ("BEARISH_REJECTION" in rej_lbl or "STRONG_BEARISH_REJECTION" in rej_lbl) and htf < 0.38:
+                # stronger flip for high-impact sub_classifiers
+                if self.sub_classifier in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
+                    score_short = float(np.clip(score_short * 1.60, 0.0, 1.0))
+                    score_long  = float(np.clip(score_long  * 0.55, 0.0, 1.0))
+                else:
+                    score_short = float(np.clip(score_short * 1.45, 0.0, 1.0))
+                    score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+            # additional flip: sweep reclaim interpreted as continuation when HTF contradicts
+            if liq.get("sweep_reclaim", False) and htf < 0.40 and liq.get("sweep_type","") and "SSL" in liq.get("sweep_type",""):
+                score_short = float(np.clip(score_short * 1.30, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.72, 0.0, 1.0))
+        else:
+            # SHORT chosen but clear bullish evidence → flip toward LONG
+            if ("BULLISH_REJECTION" in rej_lbl or "STRONG_BULLISH_REJECTION" in rej_lbl) and htf > 0.62:
+                if self.sub_classifier in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
+                    score_long  = float(np.clip(score_long  * 1.60, 0.0, 1.0))
+                    score_short = float(np.clip(score_short * 0.55, 0.0, 1.0))
+                else:
+                    score_long  = float(np.clip(score_long  * 1.45, 0.0, 1.0))
+                    score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
+            if liq.get("sweep_reclaim", False) and htf > 0.60 and liq.get("sweep_type","") and "BSL" in liq.get("sweep_type",""):
+                score_long  = float(np.clip(score_long  * 1.30, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.72, 0.0, 1.0))
+
         detail = dict(
             rejection_long=rej_l,  rejection_short=rej_s,
             acceptance_long=acc_l, acceptance_short=acc_s,

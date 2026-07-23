@@ -1,0 +1,41 @@
+Trading Project — Summary
+
+Project: trading_project (XAU/USD micro backtesting & execution planner)
+Aim: find high-probability trade opportunities (analysis engine) and choose
+     the safest, highest-EV execution method (execution planner) to enter them.
+
+Structure (high level):
+- trading_engine/: core analysis and execution modules (perception, regime,
+  decision, execution, backtest helpers).
+- micro_backtest.py: run the 20-trade micro-validation harness and produce
+  JSONL/CSV results in trading_engine/results.
+- cache/: historical price caches used by the backtest.
+
+Recent focus and work:
+- Investigated micro backtest for 2024-07-01 → 2025-03-31 (20 trades).
+- Patched `trading_engine/execution.py` to: improve scoring for LIMIT/MARKET/STOP,
+  add gating and penalties for TRENDING, COMPRESSION_SQUEEZE, BALANCED_ROTATION,
+  and sweep/reclaim cases; tightened STOP gating using `location_score` and
+  persistence; improved ACCELERATING handling.
+- Re-ran micro backtests and performed counterfactual simulations per trade to
+  determine alternative execution outcomes.
+
+Current status (most recent run):
+- 20 trades total; 9 losses remain in the current micro-test set.
+- Loss dates (to target): 2024-07-01, 2024-07-02, 2024-07-05, 2024-07-09,
+  2024-07-12, 2024-07-17, 2024-07-20, 2024-07-22, 2024-07-23.
+
+Key files to inspect:
+- trading_engine/execution.py
+- micro_backtest.py
+- trading_engine/results/micro_backtest_2024-07-01_to_2025-03-31.jsonl
+
+How to re-run the micro backtest (example):
+1. cd trading_project
+2. python3 micro_backtest.py    # runs validation harness and writes JSONL/CSV
+
+Notes & caveats:
+- MTF auxiliary files may be missing (MTF loading warnings for 4H/5M caches).
+- DataFrame fragmentation warnings are normal during perception builds.
+
+Next developer should read `handover.md` for a detailed handover and tasks.

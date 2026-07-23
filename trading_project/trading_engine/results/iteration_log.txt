@@ -134,3 +134,38 @@ In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
 Holdout:    n=150  WR=37.33%  Exp=33.5757  MaxDD=-417.1654
 Decision:   KEPT
 
+------------------------------------------------------------
+ITERATION: ITER_15_FLIP
+Hypothesis: 
+Edit:       flip contradiction rule
+In-sample:  n=453  WR=33.77%  Exp=9.9111  MaxDD=-351.3549
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_16_LIMIT_ADJ
+Hypothesis: 
+Edit:       boost LIMIT for CS/BR/ACCELERATING when HTF contradicts; penalise MARKET
+In-sample:  n=453  WR=33.77%  Exp=9.9108  MaxDD=-351.3549
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_17_FIX_FLIP
+Hypothesis: 
+Edit:       fix htf flip logic for direction_wrong
+In-sample:  n=454  WR=35.02%  Exp=10.6176  MaxDD=-345.5387
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_18_LIMIT_CS_ADJ
+Hypothesis: 
+Edit:       prefer LIMIT for COMPRESSION_SQUEEZE when HTF contradicts; increase LIMIT boost and market penalties
+In-sample:  n=454  WR=35.02%  Exp=10.6206  MaxDD=-345.5387
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_19_STOP_LIMIT_CS
+Hypothesis: 
+Edit:       tighten MARKET gate, increase LIMIT boost, and tighten STOP gating for COMPRESSION_SQUEEZE
+In-sample:  n=447  WR=35.79%  Exp=10.8444  MaxDD=-348.0787
+Decision:   KEPT
+
