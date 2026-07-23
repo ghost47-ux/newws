@@ -1,0 +1,57 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 159
+  Filled                 : 152
+  Missed (limit/stop)    : 0
+  Unfilled (session end) : 7
+  Capture rate           : 95.6%
+
+── MARKET ORDERS (n=114) ─────────────────────────────────
+  Win rate            : 35.96%
+  Avg PnL             : 26.9270
+  Total PnL           : 3069.6750
+  Avg entry efficiency: 0.9994
+
+── LIMIT ORDERS (n=2) ─────────────────────────────────
+  Fill rate           : 0.0%
+  Win rate (filled)   : 0.0%
+  Missed rate         : 0.0%
+  Avg missed PnL      : 0.0000 (0.0000 total)
+  Avg entry improve.  : 0.0000
+  Avg fill delay      : 0.0 bars
+  Avg entry efficiency: 0.0000
+  Avg PnL (filled)    : 0.0000
+  Total PnL           : 0.0000
+
+── STOP ORDERS (n=43) ─────────────────────────────────
+  Trigger rate        : 88.37%
+  Win rate (triggered): 31.58%
+  False breakout rate : 57.89%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 1.0540
+  Avg PnL             : 4.8097
+  Total PnL           : 182.7670
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 3252.4420
+  Avg PnL per trade     : 21.3976
+  Avg entry quality     : 0.9923
+  Left on table (missed): 0.0000
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ MARKET-BIASED (adequate entry quality)
+  ▸ TOO EAGER: 58% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 0.99
+  ▸ BEST EV EXECUTION TYPE: MARKET (26.9270 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 95.6%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=26.9270  LIMIT=0.0000  STOP=4.8097
+  Best EV type: MARKET
+════════════════════════════════════════════════════════════════════════

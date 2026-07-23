@@ -1,0 +1,57 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 464
+  Filled                 : 451
+  Missed (limit/stop)    : 0
+  Unfilled (session end) : 13
+  Capture rate           : 97.2%
+
+── MARKET ORDERS (n=345) ─────────────────────────────────
+  Win rate            : 37.1%
+  Avg PnL             : 12.6167
+  Total PnL           : 4352.7689
+  Avg entry efficiency: 0.9988
+
+── LIMIT ORDERS (n=39) ─────────────────────────────────
+  Fill rate           : 79.49%
+  Win rate (filled)   : 19.35%
+  Missed rate         : 0.0%
+  Avg missed PnL      : 0.0000 (0.0000 total)
+  Avg entry improve.  : 1.3800
+  Avg fill delay      : 4.2 bars
+  Avg entry efficiency: 1.0199
+  Avg PnL (filled)    : 3.4485
+  Total PnL           : 106.9043
+
+── STOP ORDERS (n=80) ─────────────────────────────────
+  Trigger rate        : 93.75%
+  Win rate (triggered): 30.67%
+  False breakout rate : 50.67%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 0.8651
+  Avg PnL             : 5.4152
+  Total PnL           : 406.1418
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 4865.8149
+  Avg PnL per trade     : 10.7889
+  Avg entry quality     : 0.9962
+  Left on table (missed): 0.0000
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ MARKET-BIASED (adequate entry quality)
+  ▸ TOO EAGER: 51% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 1.00
+  ▸ BEST EV EXECUTION TYPE: MARKET (12.6167 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 97.2%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=12.6167  LIMIT=3.4485  STOP=5.4152
+  Best EV type: MARKET
+════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,56 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 464
+  Filled                 : 442
+  Missed (limit/stop)    : 1
+  Unfilled (session end) : 21
+  Capture rate           : 95.3%
+
+── MARKET ORDERS (n=169) ─────────────────────────────────
+  Win rate            : 28.99%
+  Avg PnL             : 4.7379
+  Total PnL           : 800.6988
+  Avg entry efficiency: 0.9991
+
+── LIMIT ORDERS (n=28) ─────────────────────────────────
+  Fill rate           : 96.43%
+  Win rate (filled)   : 18.52%
+  Missed rate         : 3.57%
+  Avg missed PnL      : 86.3973 (86.3973 total)
+  Avg entry improve.  : 1.0607
+  Avg fill delay      : 7.2 bars
+  Avg entry efficiency: 1.0116
+  Avg PnL (filled)    : -4.7814
+  Total PnL           : -129.0978
+
+── STOP ORDERS (n=267) ─────────────────────────────────
+  Trigger rate        : 92.13%
+  Win rate (triggered): 34.15%
+  False breakout rate : 59.76%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 0.7569
+  Avg PnL             : 7.5928
+  Total PnL           : 1867.8374
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 2539.4383
+  Avg PnL per trade     : 5.7453
+  Avg entry quality     : 0.9840
+  Left on table (missed): 86.3973
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ TOO EAGER: 60% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 0.98
+  ▸ BEST EV EXECUTION TYPE: STOP (7.5928 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 95.3%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=4.7379  LIMIT=-4.7814  STOP=7.5928
+  Best EV type: STOP
+════════════════════════════════════════════════════════════════════════

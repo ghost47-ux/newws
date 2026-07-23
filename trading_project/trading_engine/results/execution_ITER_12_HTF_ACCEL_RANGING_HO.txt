@@ -1,0 +1,57 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 159
+  Filled                 : 150
+  Missed (limit/stop)    : 0
+  Unfilled (session end) : 9
+  Capture rate           : 94.3%
+
+── MARKET ORDERS (n=125) ─────────────────────────────────
+  Win rate            : 42.4%
+  Avg PnL             : 42.9850
+  Total PnL           : 5373.1303
+  Avg entry efficiency: 0.9993
+
+── LIMIT ORDERS (n=10) ─────────────────────────────────
+  Fill rate           : 70.0%
+  Win rate (filled)   : 14.29%
+  Missed rate         : 0.0%
+  Avg missed PnL      : 0.0000 (0.0000 total)
+  Avg entry improve.  : -4.5494
+  Avg fill delay      : 2.0 bars
+  Avg entry efficiency: 0.9973
+  Avg PnL (filled)    : -14.1685
+  Total PnL           : -99.1792
+
+── STOP ORDERS (n=24) ─────────────────────────────────
+  Trigger rate        : 75.0%
+  Win rate (triggered): 11.11%
+  False breakout rate : 72.22%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 1.1066
+  Avg PnL             : -13.1996
+  Total PnL           : -237.5920
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 5036.3591
+  Avg PnL per trade     : 33.5757
+  Avg entry quality     : 0.9974
+  Left on table (missed): 0.0000
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ MARKET-BIASED (adequate entry quality)
+  ▸ TOO EAGER: 72% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 1.00
+  ▸ BEST EV EXECUTION TYPE: MARKET (42.9850 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 94.3%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=42.9850  LIMIT=-14.1685  STOP=-13.1996
+  Best EV type: MARKET
+════════════════════════════════════════════════════════════════════════

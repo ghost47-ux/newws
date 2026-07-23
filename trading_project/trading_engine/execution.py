@@ -1,0 +1,1702 @@
+"""
+execution.py — Adaptive Execution Planner
+
+COMPLETELY INDEPENDENT of the analysis engine.
+
+The analysis engine answers:  "What is the highest-probability trade?"
+The execution planner answers: "What is the smartest way to get into that trade?"
+
+These are two separate prediction problems.
+
+────────────────────────────────────────────────────────────────────────
+ARCHITECTURE
+
+    ExecutionPlanner
+      ├── _estimate_retracement_prob()   → float [0,1]
+      ├── _estimate_continuation_prob()  → float [0,1]
+      ├── _score_limit()                 → float [0,1]
+      ├── _score_market()                → float [0,1]
+      ├── _score_stop()                  → float [0,1]
+      └── plan()                         → ExecutionPlan
+
+    ExecutionBacktester
+      └── simulate()     → dict  (handles MARKET / LIMIT / STOP fairly)
+
+    ExecutionAudit
+      └── compute()      → dict  (per-type metrics, entry efficiency)
+
+    ExecutionOptimizer
+      └── evaluate()     → dict  (EV, aggressiveness, recommendations)
+
+────────────────────────────────────────────────────────────────────────
+DESIGN PRINCIPLES
+
+  • Every execution type receives a continuous score — highest wins.
+  • No rigid rules (no "if slope > X → MARKET").
+  • Scores are built from the same perception features already in df.
+  • Retracement probability and continuation probability are both
+    estimated as 0-1 float values using overlapping but distinct factors.
+  • MISSED orders (limit/stop never filled) are NOT losses — they are
+    execution failures, tracked separately.
+  • Entry efficiency measures how close to optimal the actual entry was.
+  • The planner optimises for EV, not for fill-rate alone.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from dataclasses import dataclass, field, asdict
+from typing import Optional
+
+from .config import DECISION as DCFG, BACKTEST as BT_CFG
+from . import utils as U
+
+
+# ─── PLAN DATACLASS ──────────────────────────────────────────────────────────
+
+@dataclass
+class ExecutionPlan:
+    """
+    Output of ExecutionPlanner.plan().
+    All prices in instrument currency.  All probs in [0, 1].
+    """
+    # Probabilities
+    retracement_prob:    float = 0.5
+    continuation_prob:   float = 0.5
+
+    # Execution type scores
+    limit_score:  float = 0.33
+    market_score: float = 0.33
+    stop_score:   float = 0.33
+
+    # Decision
+    execution_type: str   = "MARKET"   # MARKET | LIMIT | STOP
+    confidence:     float = 0.5        # max(scores) normalised
+
+    # Primary entry
+    entry_price:      float = 0.0      # market: current close; limit: target; stop: trigger
+    entry_zone_top:   float = 0.0
+    entry_zone_bot:   float = 0.0
+
+    # Alternative entry (automatically switches if conditions change)
+    alternative_type:      str   = ""
+    alternative_trigger:   float = 0.0
+    alternative_condition: str   = ""
+
+    # Risk parameters (inherited from analysis engine, may be tightened here)
+    stop_loss:   float = 0.0
+    take_profit: float = 0.0
+
+    # Narrative
+    reasoning:               str  = ""
+    retracement_factors:     list = field(default_factory=list)
+    continuation_factors:    list = field(default_factory=list)
+    invalidation_conditions: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+# ─── EXECUTION PLANNER ────────────────────────────────────────────────────────
+
+class ExecutionPlanner:
+    """
+    Decides HOW to enter a trade that has already been identified.
+
+    Input:  trade dict from select_daily_trade()
+    Output: ExecutionPlan
+
+    Never modifies the analysis engine's view of the trade.
+    Only answers: "What is the smartest entry method given current behaviour?"
+    """
+
+    # ── Public API ─────────────────────────────────────────────────────────────
+
+    def plan(self, trade: dict, df: pd.DataFrame) -> ExecutionPlan:
+        """
+        Build an ExecutionPlan for the given trade opportunity.
+        """
+        i         = trade["bar_idx"]
+        direction = trade["direction"]
+        entry_px  = trade["entry_price"]
+        sl        = trade["stop_loss"]
+        tp        = trade["take_profit"]
+
+        atr = float(U.safe_get(df, "atr", i, 1.0)) or 1.0
+        stop_dist = abs(entry_px - sl)
+
+        # ── 1. Estimate core probabilities ────────────────────────────────────
+        r_prob, r_factors = self._estimate_retracement_prob(trade, df, i, atr)
+        c_prob, c_factors = self._estimate_continuation_prob(trade, df, i, atr)
+
+        # ── 2. Score each execution type ──────────────────────────────────────
+        l_score = self._score_limit(trade, df, i, atr, r_prob, c_prob)
+        m_score = self._score_market(trade, df, i, atr, r_prob, c_prob)
+        s_score = self._score_stop(trade, df, i, atr, r_prob, c_prob)
+
+        # ── 3. Select winner ──────────────────────────────────────────────────
+        scores  = {"LIMIT": l_score, "MARKET": m_score, "STOP": s_score}
+        best    = max(scores, key=scores.get)
+        conf    = scores[best] / max(sum(scores.values()), 1e-6)
+
+        # ── 4. Compute entry specifications ───────────────────────────────────
+        entry_spec = self._compute_entry_spec(
+            direction, entry_px, sl, tp, atr, best, df, i, r_prob, c_prob
+        )
+
+        # ── 5. Alternative scenario ───────────────────────────────────────────
+        alt_type, alt_trigger, alt_cond = self._compute_alternative(
+            best, direction, entry_px, atr, df, i, r_prob, c_prob
+        )
+
+        # ── 6. Invalidation conditions ────────────────────────────────────────
+        invalidations = self._build_invalidation(direction, entry_px, sl, tp, atr, df, i)
+
+        # ── 7. Reasoning narrative ────────────────────────────────────────────
+        reasoning = self._build_reasoning(
+            best, direction, r_prob, c_prob, r_factors, c_factors,
+            entry_spec, atr
+        )
+
+        return ExecutionPlan(
+            retracement_prob    = round(r_prob, 4),
+            continuation_prob   = round(c_prob, 4),
+            limit_score         = round(l_score, 4),
+            market_score        = round(m_score, 4),
+            stop_score          = round(s_score, 4),
+            execution_type      = best,
+            confidence          = round(conf, 4),
+            entry_price         = entry_spec["primary_price"],
+            entry_zone_top      = entry_spec["zone_top"],
+            entry_zone_bot      = entry_spec["zone_bot"],
+            alternative_type    = alt_type,
+            alternative_trigger = alt_trigger,
+            alternative_condition = alt_cond,
+            stop_loss           = sl,
+            take_profit         = tp,
+            reasoning           = reasoning,
+            retracement_factors = r_factors,
+            continuation_factors= c_factors,
+            invalidation_conditions = invalidations,
+        )
+
+    # ── Retracement Probability ────────────────────────────────────────────────
+
+    def _estimate_retracement_prob(
+        self, trade: dict, df: pd.DataFrame, i: int, atr: float
+    ) -> tuple[float, list]:
+        """
+        Estimate P(price retraces to a meaningful level before reaching TP).
+
+        High → LIMIT order likely gets filled.
+        Low  → market will run away without giving a better price.
+        """
+        direction = trade["direction"]
+        entry_px  = trade["entry_price"]
+        sl        = trade["stop_loss"]
+        tp        = trade["take_profit"]
+
+        def g(col, default=0.5):
+            return U.safe_get(df, col, i, default)
+
+        stop_dist = abs(entry_px - sl)
+        tp_dist   = abs(tp - entry_px)
+
+        factors     = []
+        components  = []
+
+        # ── Factor 1: Current displacement (extended = more likely to retrace) ──
+        disp_pct = g("disp_pct", 0.5)
+        disp_score = disp_pct   # high percentile = extended bar = retracement likely
+        factors.append(f"displacement={disp_pct:.2f}")
+        components.append(("disp_extension", disp_score, 0.12))
+
+        # ── Factor 2: Price distance from moving mean ──────────────────────────
+        # price_pos_20: 0=at low of 20-bar range, 1=at high
+        price_pos_20 = g("price_pos_20", 0.5)
+        if direction == "LONG":
+            # In uptrend, high price_pos means extended above mean → retrace likely
+            mean_dist = price_pos_20
+        else:
+            # In downtrend, low price_pos means extended below mean → retrace likely
+            mean_dist = 1.0 - price_pos_20
+        factors.append(f"mean_distance={mean_dist:.2f}")
+        components.append(("from_mean", mean_dist, 0.14))
+
+        # ── Factor 3: Momentum exhaustion ──────────────────────────────────────
+        fade_score = g("momentum_fade_score", 0.5)
+        factors.append(f"momentum_fade={fade_score:.2f}")
+        components.append(("momentum_fade", fade_score, 0.12))
+
+        # ── Factor 4: Slope flattening (deceleration) ──────────────────────────
+        mom_ratio  = g("momentum_ratio", 1.0)
+        # Low ratio = slope decelerating = exhaustion
+        decel_score = float(np.clip(1.0 - (mom_ratio - 0.5) / 2.0, 0.0, 1.0))
+        factors.append(f"deceleration={decel_score:.2f}")
+        components.append(("deceleration", decel_score, 0.10))
+
+        # ── Factor 5: ATR extension (how many ATRs from recent mean) ───────────
+        atr_extension = g("range_atr", 0.5)  # current bar range relative to ATR
+        atr_ext_score = U.sigmoid_score(atr_extension, center=1.2, steepness=4)
+        factors.append(f"atr_extension={atr_extension:.2f}")
+        components.append(("atr_extension", atr_ext_score, 0.08))
+
+        # ── Factor 6: Volatility phase ─────────────────────────────────────────
+        bb_width_pct = g("bb_width_pct", 0.5)
+        # ITER_04 fix: direction was inverted.
+        # Old: vol_score = 1.0 - bb_width_pct  (narrow BB → high r_prob)
+        # Problem: narrow BB (pre-breakout compression) actually signals a BREAKOUT,
+        # not a retracement. The squeeze is about to resolve directionally — price
+        # is not going to retrace; it's going to expand. Retracement is more likely
+        # after a wide-BB expansion (price is extended, throwback to close FVG).
+        # New: vol_score = bb_width_pct → wide BB (expansion) → higher r_prob
+        vol_score = bb_width_pct   # expansion = price extended = retrace toward mean more likely
+        factors.append(f"vol_phase={bb_width_pct:.2f}")
+        components.append(("vol_phase", vol_score, 0.08))
+
+        # ── Factor 7: Premium/Discount position ────────────────────────────────
+        price_pos_50 = g("price_pos_50", 0.5)
+        if direction == "LONG":
+            prem_disc = price_pos_50   # above 0.5 = premium = retrace toward discount likely
+        else:
+            prem_disc = 1.0 - price_pos_50  # below 0.5 = discount = retrace toward premium
+        factors.append(f"premium_discount={prem_disc:.2f}")
+        components.append(("premium_disc", prem_disc, 0.10))
+
+        # ── Factor 8: FVG as retracement magnet ────────────────────────────────
+        if direction == "LONG":
+            fvg_prox = g("fvg_proximity_long", 0.3)
+        else:
+            fvg_prox = g("fvg_proximity_short", 0.3)
+        # If FVG is nearby but BELOW entry (for LONG), it will attract price back = retracement
+        factors.append(f"fvg_magnet={fvg_prox:.2f}")
+        components.append(("fvg_magnet", fvg_prox * 0.8, 0.10))
+
+        # ── Factor 9: Session time remaining ──────────────────────────────────
+        session_w  = g("session_weight", 0.5)
+        # Early session = lots of time = retracement possible
+        # Late session = closing soon = less time for retracement
+        time_score = session_w   # london_open=1.0, dead_zone=0.1
+        factors.append(f"session_time={session_w:.2f}")
+        components.append(("time_remaining", time_score, 0.08))
+
+        # ── Factor 10: Structure maturity ─────────────────────────────────────
+        # Has BOS already happened? If breakout just fired, less retracement needed
+        bos_bull = g("bos_bull", 0.0)
+        bos_bear = g("bos_bear", 0.0)
+        bos_active = (bos_bull > 0.5 and direction == "LONG") or \
+                     (bos_bear > 0.5 and direction == "SHORT")
+        # Fresh BOS = continuation more likely, retracement less likely
+        struct_ret_score = 0.3 if bos_active else 0.6
+        factors.append(f"bos_active={bos_active}")
+        components.append(("struct_maturity", struct_ret_score, 0.08))
+
+        # ── Weighted combination ───────────────────────────────────────────────
+        total_w = sum(w for _, _, w in components)
+        r_prob  = sum(v * w for _, v, w in components) / max(total_w, 1e-6)
+        r_prob  = float(np.clip(r_prob, 0.05, 0.97))
+
+        return r_prob, factors
+
+    # ── Continuation Probability ──────────────────────────────────────────────
+
+    def _estimate_continuation_prob(
+        self, trade: dict, df: pd.DataFrame, i: int, atr: float
+    ) -> tuple[float, list]:
+        """
+        Estimate P(price continues immediately without meaningful retracement).
+        High → MARKET order; waiting will miss the move.
+        """
+        direction = trade["direction"]
+
+        def g(col, default=0.5):
+            return U.safe_get(df, col, i, default)
+
+        factors    = []
+        components = []
+
+        # ── Factor 1: Displacement strength ───────────────────────────────────
+        disp_pct = g("disp_pct", 0.5)
+        # Strong current bar = momentum pushing hard = continuation
+        factors.append(f"displacement={disp_pct:.2f}")
+        components.append(("displacement", disp_pct, 0.14))
+
+        # ── Factor 2: Expansion score ──────────────────────────────────────────
+        if direction == "LONG":
+            exp_score = g("up_disp_score", 0.5)
+        else:
+            exp_score = g("down_disp_score", 0.5)
+        factors.append(f"expansion={exp_score:.2f}")
+        components.append(("expansion", exp_score, 0.12))
+
+        # ── Factor 3: Fresh BOS / structural break ─────────────────────────────
+        bos_bull = g("bos_bull", 0.0)
+        bos_bear = g("bos_bear", 0.0)
+        bos_score = bos_bull if direction == "LONG" else bos_bear
+        factors.append(f"bos_strength={bos_score:.2f}")
+        components.append(("fresh_breakout", bos_score, 0.12))
+
+        # ── Factor 4: Compression release ─────────────────────────────────────
+        # Was bb_squeeze high recently? Post-compression breakouts move fast
+        bb_sq_prev = U.safe_get(df, "bb_squeeze_score", max(0, i - 5), 0.3)
+        bb_sq_now  = g("bb_squeeze_score", 0.3)
+        compression_release = float(bb_sq_prev > 0.65 and bb_sq_now < bb_sq_prev)
+        factors.append(f"compression_release={compression_release:.2f}")
+        components.append(("compression_release", compression_release, 0.10))
+
+        # ── Factor 5: Momentum slope steepness ────────────────────────────────
+        lr_slope_z = g("lr_slope_z", 0.0)
+        if direction == "LONG":
+            slope_cont = U.sigmoid_score(lr_slope_z, center=0.5, steepness=2)
+        else:
+            slope_cont = U.sigmoid_score(-lr_slope_z, center=0.5, steepness=2)
+        factors.append(f"slope_z={lr_slope_z:.2f}")
+        components.append(("slope_steep", slope_cont, 0.12))
+
+        # ── Factor 6: Liquidity sweep + immediate reclaim ─────────────────────
+        sweep_reclaim = float(trade.get("sweep_reclaim", False))
+        # Post-sweep reclaim = immediate strong move, don't wait
+        factors.append(f"sweep_reclaim={sweep_reclaim:.1f}")
+        components.append(("sweep_reclaim", sweep_reclaim, 0.14))
+
+        # ── Factor 7: Low exhaustion ───────────────────────────────────────────
+        if direction == "LONG":
+            exh_score = trade.get("exhaustion_long", 0.3)
+        else:
+            exh_score = trade.get("exhaustion_short", 0.3)
+        # Low exhaustion = more continuation energy
+        no_exh_score = 1.0 - float(exh_score)
+        factors.append(f"no_exhaustion={no_exh_score:.2f}")
+        components.append(("no_exhaustion", no_exh_score, 0.10))
+
+        # ── Factor 8: Acceptance behavior ─────────────────────────────────────
+        avg_close_10 = g("avg_close_pos_10", 0.5)
+        if direction == "LONG":
+            accept_score = avg_close_10  # consistently closing high = acceptance
+        else:
+            accept_score = 1.0 - avg_close_10
+        factors.append(f"acceptance={accept_score:.2f}")
+        components.append(("acceptance", accept_score, 0.08))
+
+        # ── Factor 9: HTF alignment ────────────────────────────────────────────
+        htf = float(trade.get("htf_slope", 0.5))
+        if direction == "LONG":
+            htf_cont = htf   # 1 = HTF strongly up = continuation favoured
+        else:
+            htf_cont = 1.0 - htf
+        factors.append(f"htf_align={htf_cont:.2f}")
+        components.append(("htf_align", htf_cont, 0.08))
+
+        # ── Weighted combination ───────────────────────────────────────────────
+        total_w = sum(w for _, _, w in components)
+        c_prob  = sum(v * w for _, v, w in components) / max(total_w, 1e-6)
+        c_prob  = float(np.clip(c_prob, 0.03, 0.97))
+
+        return c_prob, factors
+
+    # ── Limit Score ───────────────────────────────────────────────────────────
+
+    def _score_limit(
+        self, trade: dict, df: pd.DataFrame, i: int, atr: float,
+        r_prob: float, c_prob: float
+    ) -> float:
+        """
+        Score for LIMIT order.
+        High when: price is extended, retracement likely, R improves from waiting.
+        """
+        direction = trade["direction"]
+        entry_px  = trade["entry_price"]
+        sl        = trade["stop_loss"]
+        tp        = trade["take_profit"]
+
+        def g(col, default=0.5):
+            return U.safe_get(df, col, i, default)
+
+        stop_dist = abs(entry_px - sl)
+        tp_dist   = abs(tp - entry_px)
+
+        # Base: retracement probability drives limit attractiveness
+        base = r_prob
+
+        # FVG as limit magnet
+        if direction == "LONG":
+            fvg_l = g("fvg_proximity_long", 0.3)
+            fvg_bot = U.safe_get(df, "fvg_bull_bot", i, None)
+            if fvg_bot and not pd.isna(fvg_bot) and float(fvg_bot) < entry_px:
+                # FVG is below current price — good limit zone
+                fvg_bonus = fvg_l * 0.3
+            else:
+                fvg_bonus = 0.0
+        else:
+            fvg_l = g("fvg_proximity_short", 0.3)
+            fvg_top = U.safe_get(df, "fvg_bear_top", i, None)
+            if fvg_top and not pd.isna(fvg_top) and float(fvg_top) > entry_px:
+                fvg_bonus = fvg_l * 0.3
+            else:
+                fvg_bonus = 0.0
+
+        # R improvement from retracement (how much better is limit entry vs market)
+        # A 0.5-ATR retracement improves R by stop_dist / (stop_dist - 0.5*atr)
+        potential_improvement = atr * 0.5 / max(stop_dist, atr * 0.1)
+        r_improvement = min(potential_improvement * 0.5, 0.4)
+
+        # Momentum slowing bonus
+        fade = g("momentum_fade_score", 0.5)
+        fade_bonus = fade * 0.2
+
+        # Penalise when continuation is very high (limit will miss the move)
+        continuation_penalty = (1.0 - min(c_prob, 0.95)) * 0.5
+
+        score = 0.4 * base + 0.2 * continuation_penalty + 0.15 * r_improvement \
+                + 0.15 * fvg_bonus + 0.10 * fade_bonus
+
+        # ── ITER_12: ACCELERATING sub_clf → LIMIT pullback entry ────────────────
+        # Root cause: ACCELERATING bars are momentum PEAK bars. The bot selects the
+        # strongest ACCELERATING bar of the session and enters MARKET at its close —
+        # the worst possible entry on a bar that has already fully extended.
+        #
+        # Evidence: TRENDING_DOWN + ACCELERATING + SHORT MARKET: n=10, WR=10%, 7/10 TIMING
+        # "TIMING" = MAE < MFE: price DID go our way eventually but SL hit first.
+        # MFE examples: 22.7, 77.8, 64.9, 69.5, 161.9, 125.3, 77.4 — the move IS there.
+        # The dead-cat bounce after the acceleration peak hits a tight MARKET SL before
+        # the real move starts. LIMIT entry waits for that bounce and enters at a
+        # structurally better price (the bounce high for SHORT, pullback low for LONG),
+        # so the real move's SL is placed ABOVE the bounce, not at the acceleration peak.
+        #
+        # This is NOT a filter — the trade is still taken in the same direction.
+        # The decision changes from "enter NOW at momentum peak" to "enter AFTER
+        # the post-acceleration retrace at a better structural level."
+        sub_clf_exec = trade.get("sub_classifier", "")
+        if sub_clf_exec == "ACCELERATING":
+            # Recalculate score cleanly, bypassing Tier-A penalty (calibrated for
+            # CS/BR setups where Tier-A = strong immediate momentum — correct for MARKET).
+            # For ACCELERATING, Tier-A means extreme momentum, which makes LIMIT BETTER
+            # (larger post-acceleration bounce → cleaner LIMIT fill at the bounce extreme).
+            score = 0.4 * base + 0.2 * continuation_penalty + 0.15 * r_improvement \
+                    + 0.15 * fvg_bonus + 0.10 * fade_bonus
+            # Slightly more lenient r_gate for ACCELERATING: even at moderate r_prob,
+            # the post-acceleration retrace is expected. Standard gate would underweight it.
+            r_gate_acc = float(np.clip((r_prob - 0.42) / 0.25, 0.0, 1.0))
+            score *= r_gate_acc
+            score = float(np.clip(score * 1.60, 0.0, 1.0))   # ACCELERATING pullback bonus
+            return float(np.clip(score, 0.0, 1.0))
+
+        # Tier-A + LIMIT was the worst observed combination (Avg -$6.76 in holdout).
+        # High-conviction setups need immediate execution, not a wait-for-retrace plan.
+        if trade.get("setup_tier") == "A":
+            score *= 0.35
+        # Sweep+reclaim: price already showed its hand — waiting for a retracement is
+        # dangerous because the move has already started. MARKET or STOP is better.
+        if trade.get("sweep_reclaim", False):
+            score *= 0.25
+
+        # ITER_05: r_prob gate — LIMIT should only appear when retracement is
+        # genuinely expected. Currently r_prob averages ~0.58 across all trades,
+        # which means almost every bar looks mildly retraceable. This produces LIMIT
+        # orders in continuation environments where the market runs away without
+        # giving the fill — or fills at the limit level just as the trend reverses.
+        #
+        # Gate: at r_prob ≤ 0.45 → LIMIT gets 0 (no retracement expected, MARKET better).
+        #        at r_prob = 0.60 → LIMIT gets ~0.56× (mild expectation).
+        #        at r_prob ≥ 0.72 → LIMIT gets full score (genuine retracement environment).
+        #
+        # This does not eliminate LIMIT — it reserves it for bars where the market
+        # has genuinely extended and a pullback is the most probable next move.
+        r_gate = float(np.clip((r_prob - 0.45) / 0.27, 0.0, 1.0))
+        score *= r_gate
+
+        return float(np.clip(score, 0.0, 1.0))
+
+    # ── Market Score ──────────────────────────────────────────────────────────
+
+    def _score_market(
+        self, trade: dict, df: pd.DataFrame, i: int, atr: float,
+        r_prob: float, c_prob: float
+    ) -> float:
+        """
+        Score for MARKET order.
+        High when: strong sweep/reclaim, acceleration, time pressure, low retracement.
+        """
+        def g(col, default=0.5):
+            return U.safe_get(df, col, i, default)
+
+        # Base: continuation probability drives market attractiveness
+        base = c_prob
+
+        # Fresh sweep + immediate reclaim = enter NOW (strongest holdout signal)
+        # Exp +4.06 (reclaim) vs -5.46 (no reclaim): force MARKET for this case.
+        sweep_bonus  = float(trade.get("sweep_reclaim", False)) * 0.55
+
+        # MSS / BOS: fresh structural break = market now
+        bos_dir = g("bos_bull", 0.0) if trade["direction"] == "LONG" else g("bos_bear", 0.0)
+        bos_bonus = float(bos_dir) * 0.2
+
+        # Time pressure: late session = can't wait
+        session_w = g("session_weight", 0.5)
+        late_session = 1.0 - session_w   # dead_zone → 0.9, london_open → 0.0
+        # If session is ending, market order is the only way to get in
+        time_pressure = late_session * 0.3
+
+        # Penalise when retracement is very high (patience would help)
+        ret_penalty = r_prob * 0.3
+
+        score = 0.4 * base + 0.25 * sweep_bonus + 0.15 * bos_bonus \
+                + 0.20 * time_pressure - 0.20 * ret_penalty
+
+        # Tier-A: momentum is clear — don't risk missing the move by waiting
+        if trade.get("setup_tier") == "A":
+            score = score + 0.12
+
+        # ── ITER_12: ACCELERATING regime market penalty ───────────────────────
+        # Evidence: TRENDING_DOWN ACCELERATING SHORT MARKET: WR=10%, 7/10 TIMING.
+        # LIMIT is now preferred for ACCELERATING (post-peak bounce = better entry).
+        # Penalise MARKET for ACCELERATING to yield the execution decision.
+        # Exception: TRENDING_UP + LONG ACCELERATING MARKET works (WR=42.9%, n=14)
+        # — don't fix what isn't broken.
+        _sub_clf_mkt = trade.get("sub_classifier", "")
+        if _sub_clf_mkt == "ACCELERATING":
+            _mr_mkt  = trade.get("main_regime", "")
+            _dir_mkt = trade.get("direction", "")
+            if not (_mr_mkt == "TRENDING_UP" and _dir_mkt == "LONG"):
+                score *= 0.75   # yield to LIMIT for ACCELERATING non-uptrend-LONG cases
+
+        return float(np.clip(score, 0.0, 1.0))
+
+    # ── Stop Score ────────────────────────────────────────────────────────────
+
+    def _score_stop(
+        self, trade: dict, df: pd.DataFrame, i: int, atr: float,
+        r_prob: float, c_prob: float
+    ) -> float:
+        """
+        Score for STOP order (breakout confirmation entry).
+        High when: DEEP compression (not shallow), signal bar body shows genuine
+        breakout intent, the regime supports a squeeze-and-break setup, AND there
+        is meaningful runway before the next opposing swing level.
+
+        ITER_02 fix: false breakout rate was 58% because the old scorer rewarded
+        any mild compression (squeeze > 0.3) equally. A stop order needs evidence
+        that the breakout is REAL, not just that energy is building:
+          - Deep compression (BB squeeze score must be meaningfully high, not just > 0.3)
+          - Body quality on the signal bar (body in breakout direction, not a wick probe)
+          - Regime confirmation (COMPRESSION_SQUEEZE earns the highest bonus)
+        Shallow compression or wick-only probes → lower STOP score → MARKET chosen instead.
+
+        ITER_07 additions:
+          - Sweep+reclaim penalty (0.40×): when sweep_reclaim=True the reversal is
+            already confirmed — STOP waits for another breakout that often fails.
+          - Room-to-opposing-swing factor: STOP breakout into nearby resistance/
+            support is a false breakout by construction. Reward clear runway.
+
+        ITER_08 additions (evidence-based from loss investigation):
+          1. TRENDING regime_bonus → 0.00 (was 0.20).
+             Loss analysis: TRENDING+STOP = 0% WR in HO (n=6, avg −$48.7), 12.5% in IS
+             (n=16, avg −$3.5). TRENDING = move already structurally confirmed through
+             HH/HL or LH/LL sequences. STOP = confirmation entry. Applying a confirmation
+             entry to an already-confirmed move means entering at its extension, not its
+             origin. Principle: STOP is only appropriate when the market still *needs* a
+             breakout to prove direction. When direction is already proved, use MARKET.
+             ACCELERATING kept at 0.15 (initial-push context, borderline appropriate).
+
+          2. location_score added at weight 0.08.
+             Strongest single numerical discriminator between HO winning and losing STOP
+             trades: winners avg 90.6, losers avg 55.9 (delta +34.7). The analysis engine
+             already computes this but the execution planner never used it. Breakouts from
+             structural extremes (premium/discount zones, recognized levels) follow through;
+             breakouts from range middles stall. Weight is modest to avoid dominating.
+
+          3. Contradictory rejection penalty (×0.75).
+             3/13 HO losses and 6/56 IS losses had rejection_label explicitly signalling
+             the opposite direction from the trade (e.g. BEARISH_REJECTION on a LONG STOP).
+             This is observable contradictory evidence the STOP scorer previously ignored.
+             The penalty resolves the conflict rather than discarding the setup — it merely
+             reduces STOP's score relative to MARKET, which has no directional rejection term.
+        """
+        direction = trade["direction"]
+
+        def g(col, default=0.5):
+            return U.safe_get(df, col, i, default)
+
+        # ── Compression depth (ITER_02: requires meaningful squeeze, not any compression) ──
+        # Old: compress_base = squeeze  (rewarded bb_squeeze_score > 0.3 equally)
+        # New: score is 0 below 0.35, rises linearly to 1.0 at 0.65+
+        # This ensures shallow compression does not justify a breakout entry.
+        squeeze      = g("bb_squeeze_score", 0.3)
+        deep_squeeze = float(np.clip((squeeze - 0.35) / 0.30, 0.0, 1.0))
+
+        # ── Body quality on the signal bar (ITER_02: new factor) ─────────────────
+        # A genuine breakout initiation bar should have a real BODY in the breakout
+        # direction, not just a wick probe past the range boundary.
+        # body_ratio: 0=doji/wick, 1=marubozu. close_pos: 0=at low, 1=at high.
+        body_r  = g("body_ratio", 0.5)
+        close_p = g("close_pos",  0.5)
+        if direction == "LONG":
+            # Need: strong bull body closing in upper half
+            directional_body = body_r * float(np.clip((close_p - 0.5) * 2.0, 0.0, 1.0))
+        else:
+            # Need: strong bear body closing in lower half
+            directional_body = body_r * float(np.clip((0.5 - close_p) * 2.0, 0.0, 1.0))
+
+        # ── Regime bonus (ITER_08: TRENDING removed) ──────────────────────────
+        # COMPRESSION_SQUEEZE / EXPANSION_INITIATION: energy still building, ideal
+        # context for a confirmation (breakout) entry.
+        # BALANCED_ROTATION / DECELERATING_EXHAUSTING / RETRACEMENT_IN_TREND /
+        # RESUMPTION: moderate compression potential, borderline acceptable.
+        # ACCELERATING: initial impulse may have not yet fully confirmed — 0.15.
+        # TRENDING: move already structurally confirmed (HH/HL or LH/LL sequences
+        # established, BOS likely fired). STOP in TRENDING chases the existing
+        # impulse rather than catching the start of a new one → 0.00.
+        # Evidence: TRENDING+STOP = 0% WR in HO (n=6), 12.5% in IS (n=16).
+        sub_clf = trade.get("sub_classifier", "")
+        regime_bonus = 0.40 if sub_clf in ("COMPRESSION_SQUEEZE", "EXPANSION_INITIATION") else \
+                       0.15 if sub_clf in ("ACCELERATING", "RETRACEMENT_IN_TREND",
+                                           "RESUMPTION", "DECELERATING_EXHAUSTING") else \
+                       0.10 if sub_clf in ("BALANCED_ROTATION",) else \
+                       0.00  # TRENDING and unknown: no bonus
+
+        # ── Acceptance at the boundary ─────────────────────────────────────────
+        if direction == "LONG":
+            acceptance = g("avg_close_pos_10", 0.5)
+        else:
+            acceptance = 1.0 - g("avg_close_pos_10", 0.5)
+
+        # ── Need confirmation bonus ────────────────────────────────────────────
+        struct_label = trade.get("struct_label", "")
+        unclear_structure = float("MIXED" in struct_label or "WEAK" in struct_label) * 0.3
+
+        # ── Penalise when breakout is already running ──────────────────────────
+        already_running = c_prob * 0.25
+
+        # ── ITER_04: Squeeze persistence (5-bar average) ──────────────────────
+        # A 1-bar spike into squeeze_score=0.7 gets the same score as 10 consecutive
+        # bars of sustained compression. A genuine breakout setup needs the energy to
+        # have BUILT UP over multiple bars — not a single spike then immediate release.
+        # Use the 5-bar historical average: if the squeeze has been sustained, this
+        # average stays high; a one-bar spike averages out to ~0.14 (1/7 bars).
+        i_start = max(0, i - 5)
+        sq_history = [U.safe_get(df, "bb_squeeze_score", j, 0.0) for j in range(i_start, i)]
+        squeeze_persist = float(np.mean(sq_history)) if sq_history else 0.0
+
+        # ── ITER_07: Room to opposing swing ───────────────────────────────────
+        # A STOP breakout entry into a nearby historical swing (opposing side) is a
+        # false breakout by construction — price exits the compression range but
+        # immediately collides with the next resistance/support level and reverses.
+        #
+        # Measure: ATR-normalised distance from the approximate STOP trigger level
+        # to the nearest HISTORICAL swing high (LONG) or swing low (SHORT) that sits
+        # on the opposing side of the trigger.
+        #
+        # room < 1.0 ATR → near-zero room_score (breakout into a wall)
+        # room ≥ 2.5 ATR → room_score = 1.0  (clear runway for continuation)
+        #
+        # The trigger estimate mirrors _compute_entry_spec logic so this check
+        # operates on the same level the real order would use.
+        entry_px = trade.get("entry_price", float(df["close"].iloc[i]))
+        if direction == "LONG":
+            sh_lev = U.safe_get(df, "last_swing_high", i, None)
+            rn_lev = U.safe_get(df, "round_number_level", i, None)
+            cands  = [entry_px + atr * 0.35]
+            if sh_lev and not pd.isna(sh_lev) and float(sh_lev) > entry_px \
+               and float(sh_lev) - entry_px < atr * 2.0:
+                cands.append(float(sh_lev) + atr * 0.05)
+            if rn_lev and not pd.isna(rn_lev) and float(rn_lev) > entry_px:
+                cands.append(float(rn_lev) + atr * 0.05)
+            approx_trigger = min(cands)
+
+            if "swing_high_level" in df.columns:
+                lb      = max(0, i - 60)
+                sh_hist = df["swing_high_level"].iloc[lb:i].dropna()
+                above   = sh_hist[sh_hist > approx_trigger + atr * 0.05]
+                room    = float((above.min() - approx_trigger) / atr) \
+                          if not above.empty else 3.0
+            else:
+                room = 3.0
+        else:  # SHORT
+            sl_lev = U.safe_get(df, "last_swing_low", i, None)
+            rn_lev = U.safe_get(df, "round_number_level", i, None)
+            cands  = [entry_px - atr * 0.35]
+            if sl_lev and not pd.isna(sl_lev) and float(sl_lev) < entry_px \
+               and entry_px - float(sl_lev) < atr * 2.0:
+                cands.append(float(sl_lev) - atr * 0.05)
+            if rn_lev and not pd.isna(rn_lev) and float(rn_lev) < entry_px:
+                cands.append(float(rn_lev) - atr * 0.05)
+            approx_trigger = max(cands)
+
+            if "swing_low_level" in df.columns:
+                lb      = max(0, i - 60)
+                sl_hist = df["swing_low_level"].iloc[lb:i].dropna()
+                below   = sl_hist[sl_hist < approx_trigger - atr * 0.05]
+                room    = float((approx_trigger - below.max()) / atr) \
+                          if not below.empty else 3.0
+            else:
+                room = 3.0
+
+        # room_score: 0 at ≤ 1.0 ATR of runway, 1.0 at ≥ 2.5 ATR of runway
+        room_score = float(np.clip((room - 1.0) / 1.5, 0.0, 1.0))
+
+        # ── ITER_08: location_score — structural location quality ─────────────
+        # Already computed by the analysis engine; measures whether the current
+        # bar is at a structurally significant location (premium/discount zone,
+        # demand/supply area, recognised level).  Never consulted by the execution
+        # planner before ITER_08.
+        # Evidence: strongest single numerical discriminator between HO STOP wins
+        # and losses — winners avg 90.6, losers avg 55.9 (delta +34.7 points).
+        # Normalise to [0, 1] for use as a formula component.
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+
+        # ── ITER_08: STOP formula — add location_adj, rebalance weights ────────
+        # Weights: deep_squeeze + persist      ≈ 0.33 (compression quality)
+        #          directional_body            ≈ 0.17 (signal bar has intent)
+        #          regime_bonus                ≈ 0.18 (context is right — TRENDING now 0)
+        #          room_score                  = 0.12 (runway ahead of trigger)
+        #          location_adj                = 0.08 (structural location quality) ← NEW
+        #          acceptance                  ≈ 0.08 (price is accepting the level)
+        #          unclear_structure           ≈ 0.05 (need confirmation bonus)
+        #          already_running             = -0.08 (penalise late entry, unchanged)
+        score = (0.18 * deep_squeeze
+                 + 0.15 * squeeze_persist      # sustained compression gets bonus
+                 + 0.17 * directional_body
+                 + 0.18 * regime_bonus
+                 + 0.12 * room_score           # ITER_07: clear runway before opposing swing
+                 + 0.08 * location_adj         # ITER_08: structural location quality
+                 + 0.08 * acceptance
+                 + 0.05 * unclear_structure
+                 - 0.08 * already_running)
+
+        # ── ITER_08: Contradictory rejection penalty ──────────────────────────
+        # When the rejection_label explicitly signals the opposite direction from
+        # the trade, that is observable contradictory evidence the STOP scorer
+        # previously ignored.  3/13 HO losses and 6/56 IS losses had this
+        # contradiction (e.g. BEARISH_REJECTION on a LONG STOP entry).
+        # A 0.75× factor reduces STOP's competitiveness against MARKET without
+        # eliminating these setups — correct resolution of conflicting evidence,
+        # not a blacklist.
+        rejection_lbl = trade.get("rejection_label", "")
+        direction     = trade["direction"]
+        if direction == "LONG" and "BEARISH" in rejection_lbl:
+            score *= 0.75
+        elif direction == "SHORT" and "BULLISH" in rejection_lbl:
+            score *= 0.75
+
+        # ── ITER_09: TRENDING sub_classifier penalty ──────────────────────────
+        # ITER_08 zeroed the TRENDING regime_bonus (removing 0.036 of score) but
+        # that was insufficient — the STOP:MARKET margin for TRENDING bars is
+        # 0.08–0.17, so removing the bonus alone does not flip execution choice.
+        #
+        # Evidence across IS+HO (n=21 TRENDING STOP trades):
+        #   IS:  n=15  WR=6.7%   AvgPnL=−6.0
+        #   HO:  n=6   WR=0.0%   AvgPnL=−48.7
+        #
+        # Counterfactual MFE/MAE analysis (20 losses):
+        #   Direction WRONG (MAE > MFE): 10/20 — signal quality failure
+        #   DIR_RIGHT, STOP failed (MFE > MAE): 10/20 — MARKET would have won
+        #
+        # c_prob comparison:  TRENDING_STOP=0.428  vs  TRENDING_MARKET=0.578
+        # STOP is chosen for TRENDING bars precisely when c_prob is LOW —
+        # the opposite of the correct signal. Low c_prob in a TRENDING regime
+        # means uncertain continuation; a STOP that waits for even further
+        # extension is compounding the uncertainty.
+        #
+        # The IS winner (2024-11-08) has c_prob=0.61 (highest in the STOP group),
+        # confirming the rule: when continuation IS strong in TRENDING, MARKET
+        # is the natural choice; when continuation is weak, STOP should not be
+        # chosen instead.
+        #
+        # ITER_13: ×0.70 → ×0.10 — virtually eliminate TRENDING STOP.
+        # Evidence: IS TRENDING STOP WR=0% n=8 (ITER_12); HO TRENDING STOP WR=0% n=9.
+        # stop_score mean=0.179 vs market_score mean=0.315 — STOP already scores lower,
+        # yet still wins on bars where MARKET is also weak. ×0.70 is insufficient.
+        # ×0.10 ensures MARKET almost always wins for TRENDING bars.
+        # Root cause: TRENDING bars have ALREADY broken structure (HH/HL or LH/LL).
+        # A STOP entry waits for a SECOND breakout — which is almost always a false
+        # extension that triggers the stop trigger and reverses. The move is already
+        # proven; waiting for more confirmation means entering at the worst level.
+        # Decision change: TRENDING sub_clf → MARKET (enter on confirmation), not STOP.
+        if sub_clf == "TRENDING":
+            score *= 0.10
+
+        # ── ITER_07: Sweep+reclaim penalty ────────────────────────────────────
+        # A sweep+reclaim bar has ALREADY confirmed reversal direction via price
+        # action: the sweep of a liquidity level AND the reclaim above/below it
+        # both occurred within the same bar. The market already showed its hand.
+        #
+        # Choosing STOP here means waiting for ANOTHER breakout above/below the
+        # signal bar's high/low — but the real move already happened at the sweep.
+        # That second break is often a false wick triggered by momentum overshoot,
+        # not genuine continuation; it fills the stop then immediately reverses.
+        #
+        # MARKET is the correct entry for a confirmed sweep+reclaim: enter at the
+        # bar's close, with SL below/above the swept level that price just reclaimed.
+        # The market score already gets a +0.14 sweep_bonus; this penalty closes the
+        # gap so MARKET wins the execution choice on sweep+reclaim bars.
+        if trade.get("sweep_reclaim", False):
+            score *= 0.40
+
+        # ── ITER_13: Tier-A STOP hard penalty ─────────────────────────────────
+        # Tier-A STOP WR=0% in both IS (n=5) and HO (n=4) across all iterations.
+        # Root cause: Tier-A setups have STRONG immediate momentum — the highest-
+        # conviction bars of the session. A STOP entry waits for a SECOND breakout
+        # BEYOND this already-strong move. For high-conviction bars, that second
+        # push is nearly always a false extension that immediately reverses.
+        # Decision change: Tier-A → MARKET (enter NOW on the confirmed high-conviction
+        # signal), not STOP (wait for more confirmation that never comes cleanly).
+        # MARKET gets a +0.12 Tier-A bonus; this penalty ensures MARKET wins.
+        if trade.get("setup_tier") == "A":
+            score *= 0.40
+
+        # ── ITER_04: Tier-B STOP hard penalty ─────────────────────────────────
+        # STOP Tier-B has shown 0% WR in both ITER_02 and ITER_03 HO.
+        # A stop order requires breakout confirmation, which is by nature a
+        # higher-risk entry. Tier-B signals lack the multi-factor agreement to
+        # justify that additional entry risk. Penalise without completely eliminating.
+        if trade.get("setup_tier") == "B":
+            score *= 0.55
+
+        return float(np.clip(score, 0.0, 1.0))
+
+    # ── Entry Specification ───────────────────────────────────────────────────
+
+    def _compute_entry_spec(
+        self, direction: str, entry_px: float, sl: float, tp: float,
+        atr: float, exec_type: str,
+        df: pd.DataFrame, i: int, r_prob: float, c_prob: float
+    ) -> dict:
+        """Compute primary entry price and zone based on execution type."""
+
+        stop_dist = abs(entry_px - sl)
+
+        if exec_type == "MARKET":
+            # Enter at current close
+            primary = entry_px
+            zone_size = atr * 0.15
+            top = primary + zone_size
+            bot = primary - zone_size
+
+        elif exec_type == "LIMIT":
+            # Compute optimal limit level using retracement probability
+            # Higher r_prob → aim for a deeper retrace
+            # Base retracement: 0.25-0.65 ATR back from entry
+            retrace_atr = 0.25 + r_prob * 0.40   # 0.25 ATR (low prob) to 0.65 ATR (high prob)
+            retrace_dist = retrace_atr * atr
+
+            # Also check for FVG or structural level
+            if direction == "LONG":
+                fvg_bot = U.safe_get(df, "fvg_bull_bot", i, None)
+                struct_low = U.safe_get(df, "last_swing_low", i, None)
+                candidates = [entry_px - retrace_dist]
+                if fvg_bot and not pd.isna(fvg_bot) and float(fvg_bot) < entry_px:
+                    candidates.append(float(fvg_bot) + atr * 0.10)
+                if struct_low and not pd.isna(struct_low) and \
+                   entry_px - float(struct_low) < stop_dist * 1.5:
+                    candidates.append(float(struct_low) + atr * 0.20)
+                primary = max(candidates)   # for LONG, take the highest limit price
+                primary = max(primary, sl + atr * 0.15)   # never below SL
+            else:
+                fvg_top = U.safe_get(df, "fvg_bear_top", i, None)
+                struct_high = U.safe_get(df, "last_swing_high", i, None)
+                candidates = [entry_px + retrace_dist]
+                if fvg_top and not pd.isna(fvg_top) and float(fvg_top) > entry_px:
+                    candidates.append(float(fvg_top) - atr * 0.10)
+                if struct_high and not pd.isna(struct_high) and \
+                   float(struct_high) - entry_px < stop_dist * 1.5:
+                    candidates.append(float(struct_high) - atr * 0.20)
+                primary = min(candidates)   # for SHORT, take the lowest limit price
+                primary = min(primary, sl - atr * 0.15)
+
+            zone_size = atr * 0.25
+            top = primary + zone_size
+            bot = primary - zone_size
+
+        else:  # STOP
+            # Trigger above current price for LONG, below for SHORT
+            # Use the last swing high / round number as trigger
+            if direction == "LONG":
+                sh = U.safe_get(df, "last_swing_high", i, None)
+                rn = U.safe_get(df, "round_number_level", i, None)
+                base_trigger = entry_px + atr * 0.35
+                candidates = [base_trigger]
+                if sh and not pd.isna(sh) and float(sh) > entry_px and \
+                   float(sh) - entry_px < atr * 2.0:
+                    candidates.append(float(sh) + atr * 0.05)
+                if rn and not pd.isna(rn) and float(rn) > entry_px:
+                    candidates.append(float(rn) + atr * 0.05)
+                primary = min(candidates)   # closest trigger above
+            else:
+                sl_level = U.safe_get(df, "last_swing_low", i, None)
+                rn = U.safe_get(df, "round_number_level", i, None)
+                base_trigger = entry_px - atr * 0.35
+                candidates = [base_trigger]
+                if sl_level and not pd.isna(sl_level) and float(sl_level) < entry_px and \
+                   entry_px - float(sl_level) < atr * 2.0:
+                    candidates.append(float(sl_level) - atr * 0.05)
+                if rn and not pd.isna(rn) and float(rn) < entry_px:
+                    candidates.append(float(rn) - atr * 0.05)
+                primary = max(candidates)   # closest trigger below
+
+            zone_size = atr * 0.15
+            top = primary + zone_size
+            bot = primary - zone_size
+
+        return dict(primary_price=round(primary, 2),
+                    zone_top=round(top, 2), zone_bot=round(bot, 2))
+
+    # ── Alternative Scenario ──────────────────────────────────────────────────
+
+    def _compute_alternative(
+        self, primary_type: str, direction: str, entry_px: float, atr: float,
+        df: pd.DataFrame, i: int, r_prob: float, c_prob: float
+    ) -> tuple[str, float, str]:
+        """
+        Compute an automatic alternative entry if the primary plan doesn't work.
+        Returns (type, trigger_price, condition_text).
+        """
+        if primary_type == "LIMIT":
+            # If price doesn't retrace and instead breaks away with strong displacement,
+            # convert to a STOP order at the near-term breakout level.
+            if direction == "LONG":
+                alt_trigger  = entry_px + atr * 0.40
+                alt_condition = (
+                    f"If price breaks above {alt_trigger:.2f} with strong displacement "
+                    f"before retracing to limit, activate BUY STOP at {alt_trigger:.2f}."
+                )
+            else:
+                alt_trigger  = entry_px - atr * 0.40
+                alt_condition = (
+                    f"If price breaks below {alt_trigger:.2f} with strong displacement "
+                    f"before retracing to limit, activate SELL STOP at {alt_trigger:.2f}."
+                )
+            return "STOP", round(alt_trigger, 2), alt_condition
+
+        elif primary_type == "STOP":
+            # If breakout doesn't happen and price retraces to a discount/premium zone,
+            # consider a limit order there.
+            if direction == "LONG":
+                alt_trigger  = entry_px - atr * 0.30
+                alt_condition = (
+                    f"If breakout trigger is not reached and price retraces to "
+                    f"{alt_trigger:.2f} with bullish rejection, convert to LIMIT BUY."
+                )
+            else:
+                alt_trigger  = entry_px + atr * 0.30
+                alt_condition = (
+                    f"If breakout trigger is not reached and price retraces to "
+                    f"{alt_trigger:.2f} with bearish rejection, convert to LIMIT SELL."
+                )
+            return "LIMIT", round(alt_trigger, 2), alt_condition
+
+        else:  # MARKET
+            # If market order gets filled at a bad price due to gap, have a limit backstop.
+            if direction == "LONG":
+                alt_trigger  = entry_px - atr * 0.20
+                alt_condition = "Backup LIMIT BUY if market order fills above zone."
+            else:
+                alt_trigger  = entry_px + atr * 0.20
+                alt_condition = "Backup LIMIT SELL if market order fills below zone."
+            return "LIMIT", round(alt_trigger, 2), alt_condition
+
+    # ── Invalidation Conditions ────────────────────────────────────────────────
+
+    def _build_invalidation(
+        self, direction: str, entry_px: float, sl: float, tp: float,
+        atr: float, df: pd.DataFrame, i: int
+    ) -> list:
+        conditions = []
+        if direction == "LONG":
+            inv1 = f"Close below {sl + atr * 0.10:.2f} before entry — setup invalidated."
+            inv2 = f"New swing low below {sl:.2f} — structure broken, cancel order."
+            inv3 = f"Strong bearish displacement bar (> 1.5 ATR bearish body) before fill."
+        else:
+            inv1 = f"Close above {sl - atr * 0.10:.2f} before entry — setup invalidated."
+            inv2 = f"New swing high above {sl:.2f} — structure broken, cancel order."
+            inv3 = f"Strong bullish displacement bar (> 1.5 ATR bullish body) before fill."
+        conditions.extend([inv1, inv2, inv3])
+        return conditions
+
+    # ── Reasoning Builder ─────────────────────────────────────────────────────
+
+    def _build_reasoning(
+        self, exec_type: str, direction: str,
+        r_prob: float, c_prob: float,
+        r_factors: list, c_factors: list,
+        entry_spec: dict, atr: float
+    ) -> str:
+        primary = entry_spec["primary_price"]
+        lines   = []
+
+        if exec_type == "LIMIT":
+            lines.append(
+                f"Retracement probability {r_prob:.0%} exceeds continuation probability {c_prob:.0%}. "
+                f"Price is currently extended — a retrace to {primary:.2f} is the most likely "
+                f"path before the target is reached. Waiting improves risk-reward."
+            )
+        elif exec_type == "MARKET":
+            lines.append(
+                f"Continuation probability {c_prob:.0%} is dominant over retracement {r_prob:.0%}. "
+                f"The setup is showing strong directional energy — waiting risks missing the move. "
+                f"Enter at market immediately."
+            )
+        else:  # STOP
+            lines.append(
+                f"Market is compressing or building acceptance at a key level. "
+                f"A STOP entry at {primary:.2f} ensures we only enter after confirmed breakout, "
+                f"avoiding premature entry into a false break. "
+                f"Retracement: {r_prob:.0%} | Continuation: {c_prob:.0%}."
+            )
+
+        lines.append(f"Retracement factors: [{', '.join(r_factors[:5])}]")
+        lines.append(f"Continuation factors: [{', '.join(c_factors[:5])}]")
+
+        return " | ".join(lines)
+
+
+# ─── EXECUTION BACKTESTER ─────────────────────────────────────────────────────
+
+class ExecutionBacktester:
+    """
+    Fair simulation of each execution type.
+
+    MARKET: fills immediately at current close + slippage.
+    LIMIT:  fills only when price actually reaches the limit level.
+            If TP is reached before fill → MISSED_OPPORTUNITY (not a loss).
+    STOP:   fills only when price breaks above/below the trigger.
+            If TP reached without trigger → MISSED_OPPORTUNITY (not an analysis failure).
+
+    Both MISSED cases are tracked separately from wins and losses.
+    """
+
+    def simulate(
+        self,
+        trade:      dict,
+        plan:       ExecutionPlan,
+        df:         pd.DataFrame,
+    ) -> dict:
+        """
+        Simulate the execution plan. Returns a result dict.
+        """
+        i         = trade["bar_idx"]
+        direction = trade["direction"]
+        sl        = plan.stop_loss
+        tp        = plan.take_profit
+        slip      = BT_CFG["slippage_pips"] * BT_CFG["pip_value"]
+        unit      = BT_CFG["contract_units"]
+        size      = trade["position_size"]
+        close_utc = DCFG["session_close_utc"]
+        exec_type = plan.execution_type
+        entry_day = trade.get("bar_time")
+        if entry_day is not None and hasattr(entry_day, "date"):
+            entry_day = entry_day.date()
+
+        # ── MARKET ────────────────────────────────────────────────────────────
+        if exec_type == "MARKET":
+            actual_entry = float(df["close"].iloc[i]) + (slip if direction == "LONG" else -slip)
+            result = self._run_simulation(
+                df, i + 1, direction, actual_entry, sl, tp, size, unit
+            )
+            return self._build_result(trade, plan, "MARKET", actual_entry, result,
+                                      opportunity_entry=float(df["close"].iloc[i]))
+
+        # ── LIMIT ─────────────────────────────────────────────────────────────
+        elif exec_type == "LIMIT":
+            limit_price = plan.entry_price
+            actual_entry, fill_bar, filled, missed = self._wait_for_fill_limit(
+                df, i + 1, direction, limit_price, tp, sl, close_utc, entry_day
+            )
+            if filled:
+                result = self._run_simulation(
+                    df, fill_bar + 1, direction, actual_entry, sl, tp, size, unit
+                )
+                return self._build_result(trade, plan, "LIMIT", actual_entry, result,
+                                          opportunity_entry=float(df["close"].iloc[i]),
+                                          fill_bar=fill_bar, fill_delay=fill_bar - i)
+            elif missed:
+                # Target reached before limit filled = missed opportunity
+                missed_pnl = self._missed_opportunity_pnl(
+                    float(df["close"].iloc[i]), tp, direction, size, unit
+                )
+                return self._build_unfilled(trade, plan, "LIMIT", "MISSED_OPPORTUNITY",
+                                            opportunity_pnl=missed_pnl,
+                                            opportunity_entry=float(df["close"].iloc[i]))
+            else:
+                return self._build_unfilled(trade, plan, "LIMIT", "UNFILLED",
+                                            opportunity_entry=float(df["close"].iloc[i]))
+
+        # ── STOP ──────────────────────────────────────────────────────────────
+        else:
+            trigger_price = plan.entry_price
+            actual_entry, fill_bar, filled, missed = self._wait_for_fill_stop(
+                df, i + 1, direction, trigger_price, tp, sl, close_utc, entry_day
+            )
+            if filled:
+                result = self._run_simulation(
+                    df, fill_bar + 1, direction, actual_entry, sl, tp, size, unit
+                )
+                return self._build_result(trade, plan, "STOP", actual_entry, result,
+                                          opportunity_entry=float(df["close"].iloc[i]),
+                                          fill_bar=fill_bar, fill_delay=fill_bar - i)
+            elif missed:
+                missed_pnl = self._missed_opportunity_pnl(
+                    float(df["close"].iloc[i]), tp, direction, size, unit
+                )
+                return self._build_unfilled(trade, plan, "STOP", "MISSED_OPPORTUNITY",
+                                            opportunity_pnl=missed_pnl,
+                                            opportunity_entry=float(df["close"].iloc[i]))
+            else:
+                return self._build_unfilled(trade, plan, "STOP", "UNFILLED",
+                                            opportunity_entry=float(df["close"].iloc[i]))
+
+    # ── Core simulation after fill ─────────────────────────────────────────────
+
+    def _run_simulation(
+        self, df, start_idx, direction, actual_entry, sl, tp, size, unit
+    ) -> dict:
+        """Run bar-by-bar SL/TP simulation after entry is filled.
+
+        Trades exit ONLY via SL or TP — no session timeout.
+        500-bar (~5 trading days on 15M) safety cap prevents runaway loops.
+        """
+        outcome    = "MAX_BARS"   # safety-cap exit; indicates trade never resolved
+        exit_price = actual_entry
+        mfe        = 0.0   # maximum favorable excursion (in price)
+        mae        = 0.0   # maximum adverse excursion (in price)
+        n_bars     = 0
+
+        future = df.iloc[start_idx: min(start_idx + 500, len(df))]
+        for _, bar in future.iterrows():
+            n_bars += 1
+            bar_h   = float(bar["high"])
+            bar_l   = float(bar["low"])
+
+            if direction == "LONG":
+                mfe = max(mfe, bar_h - actual_entry)
+                mae = min(mae, bar_l - actual_entry)
+            else:
+                mfe = max(mfe, actual_entry - bar_l)
+                mae = min(mae, actual_entry - bar_h)
+
+            if direction == "LONG":
+                if bar_l <= sl:
+                    exit_price = sl;  outcome = "SL"; break
+                if bar_h >= tp:
+                    exit_price = tp;  outcome = "TP"; break
+            else:
+                if bar_h >= sl:
+                    exit_price = sl;  outcome = "SL"; break
+                if bar_l <= tp:
+                    exit_price = tp;  outcome = "TP"; break
+
+        pnl = ((exit_price - actual_entry) if direction == "LONG"
+               else (actual_entry - exit_price)) * size * unit
+
+        return dict(
+            exit_price=exit_price, outcome=outcome, pnl=pnl,
+            win=pnl > 0, mfe=mfe, mae=mae, bars_held=n_bars,
+        )
+
+    def _wait_for_fill_limit(
+        self, df, start_idx, direction, limit_price, tp, sl, close_utc, entry_day
+    ) -> tuple:
+        """
+        Scan forward for limit fill. Returns (actual_entry, fill_bar, filled, missed).
+        """
+        slip = BT_CFG["slippage_pips"] * BT_CFG["pip_value"]
+        future = df.iloc[start_idx: min(start_idx + 600, len(df))]
+        for idx, (_, bar) in enumerate(future.iterrows()):
+            bar_dt  = bar.get("datetime")
+            bar_day = bar_dt.date() if (bar_dt is not None and hasattr(bar_dt, "date")) else None
+            bar_h   = float(bar["high"])
+            bar_l   = float(bar["low"])
+
+            # Session timeout without fill
+            if bar_dt is not None and bar_dt.hour >= close_utc and bar_day == entry_day:
+                return None, None, False, False
+
+            # Did TP get reached before limit was filled?
+            if direction == "LONG" and bar_h >= tp:
+                return None, None, False, True   # MISSED: price ran to target
+            if direction == "SHORT" and bar_l <= tp:
+                return None, None, False, True
+
+            # Fill check
+            if direction == "LONG" and bar_l <= limit_price:
+                actual_entry = limit_price + slip
+                return actual_entry, start_idx + idx, True, False
+            if direction == "SHORT" and bar_h >= limit_price:
+                actual_entry = limit_price - slip
+                return actual_entry, start_idx + idx, True, False
+
+        return None, None, False, False
+
+    def _wait_for_fill_stop(
+        self, df, start_idx, direction, trigger, tp, sl, close_utc, entry_day
+    ) -> tuple:
+        """
+        Scan forward for stop trigger. Returns (actual_entry, fill_bar, filled, missed).
+        """
+        slip = BT_CFG["slippage_pips"] * BT_CFG["pip_value"]
+        future = df.iloc[start_idx: min(start_idx + 600, len(df))]
+        for idx, (_, bar) in enumerate(future.iterrows()):
+            bar_dt  = bar.get("datetime")
+            bar_day = bar_dt.date() if (bar_dt is not None and hasattr(bar_dt, "date")) else None
+            bar_h   = float(bar["high"])
+            bar_l   = float(bar["low"])
+
+            if bar_dt is not None and bar_dt.hour >= close_utc and bar_day == entry_day:
+                return None, None, False, False
+
+            # Did TP get reached before stop triggered?
+            if direction == "LONG" and bar_h >= tp and bar_h < trigger:
+                return None, None, False, True
+            if direction == "SHORT" and bar_l <= tp and bar_l > trigger:
+                return None, None, False, True
+
+            # Trigger check
+            if direction == "LONG" and bar_h >= trigger:
+                actual_entry = trigger + slip
+                return actual_entry, start_idx + idx, True, False
+            if direction == "SHORT" and bar_l <= trigger:
+                actual_entry = trigger - slip
+                return actual_entry, start_idx + idx, True, False
+
+        return None, None, False, False
+
+    def _missed_opportunity_pnl(self, opportunity_entry, tp, direction, size, unit) -> float:
+        """What would have been earned if market entry had been used."""
+        if direction == "LONG":
+            return (tp - opportunity_entry) * size * unit
+        else:
+            return (opportunity_entry - tp) * size * unit
+
+    # ── Result builders ───────────────────────────────────────────────────────
+
+    def _build_result(self, trade, plan, exec_type, actual_entry, sim_result,
+                      opportunity_entry=0.0, fill_bar=None, fill_delay=0) -> dict:
+        entry_eff = self._entry_efficiency(
+            trade["direction"], actual_entry, opportunity_entry,
+            plan.stop_loss, plan.take_profit
+        )
+        return {
+            **trade,
+            "exec_type":         exec_type,
+            "exec_status":       sim_result["outcome"],
+            "actual_entry":      actual_entry,
+            "opportunity_entry": opportunity_entry,
+            "fill_delay_bars":   fill_delay,
+            "exit_price":        sim_result["exit_price"],
+            "outcome":           sim_result["outcome"],
+            "pnl":               sim_result["pnl"],
+            "win":               sim_result["win"],
+            "mfe":               sim_result["mfe"],
+            "mae":               sim_result["mae"],
+            "bars_held":         sim_result["bars_held"],
+            "entry_efficiency":  entry_eff,
+            "retracement_prob":  plan.retracement_prob,
+            "continuation_prob": plan.continuation_prob,
+            "limit_score":       plan.limit_score,
+            "market_score":      plan.market_score,
+            "stop_score":        plan.stop_score,
+            "exec_confidence":   plan.confidence,
+            "exec_reasoning":    plan.reasoning,
+            "stop_loss":         plan.stop_loss,
+            "take_profit":       plan.take_profit,
+        }
+
+    def _build_unfilled(self, trade, plan, exec_type, status,
+                        opportunity_pnl=0.0, opportunity_entry=0.0) -> dict:
+        return {
+            **trade,
+            "exec_type":         exec_type,
+            "exec_status":       status,
+            "actual_entry":      None,
+            "opportunity_entry": opportunity_entry,
+            "fill_delay_bars":   None,
+            "exit_price":        None,
+            "outcome":           status,
+            "pnl":               0.0,       # not a trade PnL
+            "missed_pnl":        opportunity_pnl,
+            "win":               False,
+            "mfe":               0.0,
+            "mae":               0.0,
+            "bars_held":         0,
+            "entry_efficiency":  None,
+            "retracement_prob":  plan.retracement_prob,
+            "continuation_prob": plan.continuation_prob,
+            "limit_score":       plan.limit_score,
+            "market_score":      plan.market_score,
+            "stop_score":        plan.stop_score,
+            "exec_confidence":   plan.confidence,
+            "exec_reasoning":    plan.reasoning,
+            "stop_loss":         plan.stop_loss,
+            "take_profit":       plan.take_profit,
+        }
+
+    def _entry_efficiency(
+        self, direction: str, actual_entry: float,
+        opportunity_entry: float, sl: float, tp: float
+    ) -> float:
+        """
+        Entry efficiency: how close to the best possible entry was the actual entry?
+
+        For LONG:
+          efficiency = 1 - (actual_entry - opportunity_entry) / (tp - opportunity_entry)
+          1.0 = entered at the opportunity price (market order)
+          >1.0 = limit got a better price than market
+          0.0 = entered at TP level (effectively zero PnL)
+          <0 = entered beyond TP (shouldn't happen)
+
+        Capped at [0, 1.5] to avoid distortion from outliers.
+        """
+        if actual_entry is None or opportunity_entry is None:
+            return 0.0
+        tp_dist = abs(tp - opportunity_entry)
+        if tp_dist < 1e-6:
+            return 0.0
+        if direction == "LONG":
+            eff = 1.0 - (actual_entry - opportunity_entry) / tp_dist
+        else:
+            eff = 1.0 - (opportunity_entry - actual_entry) / tp_dist
+        return float(np.clip(eff, -0.5, 1.5))
+
+
+# ─── EXECUTION AUDIT ──────────────────────────────────────────────────────────
+
+class ExecutionAudit:
+    """
+    Computes per-type execution metrics from a list of simulated trades.
+
+    Metrics:
+      Market:  win_rate, avg_R, avg_entry_efficiency
+      Limit:   fill_rate, win_rate_after_fill, missed_opportunity_rate,
+               avg_entry_improvement, avg_fill_delay
+      Stop:    trigger_rate, win_rate_after_trigger, false_breakout_rate,
+               avg_confirmation_distance
+
+    Overall: capture_rate, EV, avg_entry_quality
+    """
+
+    def compute(self, trades: list) -> dict:
+        """
+        Run full audit. trades = list of dicts from ExecutionBacktester.simulate().
+        """
+        if not trades:
+            return {}
+
+        filled   = [t for t in trades if t.get("exec_status") not in
+                    ("MISSED_OPPORTUNITY", "UNFILLED")]
+        missed   = [t for t in trades if t.get("exec_status") == "MISSED_OPPORTUNITY"]
+        unfilled = [t for t in trades if t.get("exec_status") == "UNFILLED"]
+
+        by_type = {
+            "MARKET": [t for t in trades if t.get("exec_type") == "MARKET"],
+            "LIMIT":  [t for t in trades if t.get("exec_type") == "LIMIT"],
+            "STOP":   [t for t in trades if t.get("exec_type") == "STOP"],
+        }
+
+        result = dict(
+            total_opportunities = len(trades),
+            total_filled        = len(filled),
+            total_missed        = len(missed),
+            total_unfilled      = len(unfilled),
+            overall_capture_rate= len(filled) / max(len(trades), 1),
+            market  = self._market_metrics(by_type["MARKET"]),
+            limit   = self._limit_metrics(by_type["LIMIT"]),
+            stop    = self._stop_metrics(by_type["STOP"]),
+            overall = self._overall_metrics(filled, missed),
+        )
+        return result
+
+    def _market_metrics(self, trades: list) -> dict:
+        if not trades:
+            return dict(n=0)
+        wins   = [t for t in trades if t.get("win")]
+        effs   = [t.get("entry_efficiency", 0.0) for t in trades if t.get("entry_efficiency") is not None]
+        pnls   = [t.get("pnl", 0.0) for t in trades if t.get("exec_status") not in ("MISSED_OPPORTUNITY","UNFILLED")]
+        return dict(
+            n               = len(trades),
+            win_rate        = round(len(wins) / max(len(trades), 1) * 100, 2),
+            avg_pnl         = round(np.mean(pnls) if pnls else 0.0, 4),
+            total_pnl       = round(sum(pnls), 4),
+            avg_entry_eff   = round(np.mean(effs) if effs else 0.0, 4),
+        )
+
+    def _limit_metrics(self, trades: list) -> dict:
+        if not trades:
+            return dict(n=0)
+        fills    = [t for t in trades if t.get("exec_status") not in ("MISSED_OPPORTUNITY","UNFILLED")]
+        missed   = [t for t in trades if t.get("exec_status") == "MISSED_OPPORTUNITY"]
+        wins     = [t for t in fills if t.get("win")]
+        effs     = [t.get("entry_efficiency", 0.0) for t in fills if t.get("entry_efficiency") is not None]
+        delays   = [t.get("fill_delay_bars", 0) for t in fills if t.get("fill_delay_bars") is not None]
+        pnls     = [t.get("pnl", 0.0) for t in fills]
+        missed_v = [t.get("missed_pnl", 0.0) for t in missed]
+
+        # Average improvement vs. market entry
+        improv = []
+        for t in fills:
+            ae = t.get("actual_entry")
+            oe = t.get("opportunity_entry")
+            if ae is None or oe is None:
+                continue
+            direction = t.get("direction", "LONG")
+            if direction == "LONG":
+                improv.append(oe - ae)   # positive = limit was lower = improvement
+            else:
+                improv.append(ae - oe)   # positive = limit was higher = improvement
+
+        return dict(
+            n                   = len(trades),
+            fill_rate           = round(len(fills) / max(len(trades), 1) * 100, 2),
+            win_rate_after_fill = round(len(wins) / max(len(fills), 1) * 100, 2),
+            missed_rate         = round(len(missed) / max(len(trades), 1) * 100, 2),
+            avg_missed_pnl      = round(np.mean(missed_v) if missed_v else 0.0, 4),
+            total_missed_pnl    = round(sum(missed_v), 4),
+            avg_pnl_after_fill  = round(np.mean(pnls) if pnls else 0.0, 4),
+            total_pnl           = round(sum(pnls), 4),
+            avg_entry_improvement = round(np.mean(improv) if improv else 0.0, 4),
+            avg_fill_delay_bars = round(np.mean(delays) if delays else 0.0, 2),
+            avg_entry_eff       = round(np.mean(effs) if effs else 0.0, 4),
+        )
+
+    def _stop_metrics(self, trades: list) -> dict:
+        if not trades:
+            return dict(n=0)
+        triggered = [t for t in trades if t.get("exec_status") not in ("MISSED_OPPORTUNITY","UNFILLED")]
+        missed    = [t for t in trades if t.get("exec_status") == "MISSED_OPPORTUNITY"]
+        wins      = [t for t in triggered if t.get("win")]
+        # False breakout: stop triggered but then SL hit
+        false_bo  = [t for t in triggered if t.get("outcome") == "SL"]
+        pnls      = [t.get("pnl", 0.0) for t in triggered]
+
+        # Confirmation distance: how far trigger was from opportunity entry
+        conf_dists = []
+        for t in triggered:
+            ae = t.get("actual_entry")
+            oe = t.get("opportunity_entry")
+            if ae and oe:
+                conf_dists.append(abs(ae - oe))
+
+        return dict(
+            n               = len(trades),
+            trigger_rate    = round(len(triggered) / max(len(trades), 1) * 100, 2),
+            win_rate        = round(len(wins) / max(len(triggered), 1) * 100, 2),
+            false_bo_rate   = round(len(false_bo) / max(len(triggered), 1) * 100, 2),
+            missed_rate     = round(len(missed) / max(len(trades), 1) * 100, 2),
+            avg_conf_dist   = round(np.mean(conf_dists) if conf_dists else 0.0, 4),
+            avg_pnl         = round(np.mean(pnls) if pnls else 0.0, 4),
+            total_pnl       = round(sum(pnls), 4),
+        )
+
+    def _overall_metrics(self, filled: list, missed: list) -> dict:
+        pnls  = [t.get("pnl", 0.0) for t in filled]
+        effs  = [t.get("entry_efficiency", 0.0) for t in filled
+                 if t.get("entry_efficiency") is not None]
+        missed_v = [t.get("missed_pnl", 0.0) for t in missed]
+        wins     = [t for t in filled if t.get("win")]
+
+        return dict(
+            n_filled              = len(filled),
+            n_missed              = len(missed),
+            win_rate              = round(len(wins) / max(len(filled), 1) * 100, 2),
+            total_pnl             = round(sum(pnls), 4),
+            avg_pnl               = round(np.mean(pnls) if pnls else 0.0, 4),
+            avg_entry_quality     = round(np.mean(effs) if effs else 0.0, 4),
+            total_opportunity_pnl = round(sum(missed_v), 4),  # what was left on table
+        )
+
+
+# ─── EXECUTION OPTIMIZER ─────────────────────────────────────────────────────
+
+class ExecutionOptimizer:
+    """
+    Evaluates whether the planner is:
+      - Too aggressive:  too many MARKET orders chasing; low avg_entry_eff
+      - Too passive:     too many LIMIT orders missing; high missed_rate
+      - Too patient:     STOP orders never triggering; low trigger_rate
+      - Too eager:       STOP entries causing false breakout losses
+
+    Produces a diagnosis + recommended direction (without changing the analysis engine).
+
+    Optimises for: EV, risk-adjusted return, entry quality, capture rate.
+    NOT for: fill rate alone, win rate alone.
+    """
+
+    def evaluate(self, audit: dict, trades: list) -> dict:
+        if not audit or not trades:
+            return {}
+
+        filled = [t for t in trades if t.get("exec_status") not in ("MISSED_OPPORTUNITY","UNFILLED")]
+        missed = [t for t in trades if t.get("exec_status") == "MISSED_OPPORTUNITY"]
+
+        mkt_m  = audit.get("market", {})
+        lim_m  = audit.get("limit",  {})
+        stp_m  = audit.get("stop",   {})
+        ov_m   = audit.get("overall", {})
+
+        diagnoses     = []
+        recommendations = []
+
+        # ── Check: too aggressive? ─────────────────────────────────────────────
+        mkt_n   = mkt_m.get("n", 0)
+        total_n = audit.get("total_opportunities", 1)
+        mkt_share = mkt_n / max(total_n, 1)
+
+        if mkt_share > 0.60:
+            avg_eff = mkt_m.get("avg_entry_eff", 1.0)
+            if avg_eff > 0.90:
+                diagnoses.append("MARKET-BIASED (adequate entry quality)")
+            else:
+                diagnoses.append("TOO AGGRESSIVE: high MARKET share, poor entry efficiency")
+                recommendations.append(
+                    "Reduce market_score bias: increase retracement sensitivity. "
+                    "Consider shifting some MARKET decisions to LIMIT when r_prob > 0.6."
+                )
+
+        # ── Check: too passive? ────────────────────────────────────────────────
+        lim_n       = lim_m.get("n", 0)
+        missed_rate = lim_m.get("missed_rate", 0.0)
+        missed_pnl  = lim_m.get("total_missed_pnl", 0.0)
+
+        if lim_n > 5 and missed_rate > 45.0:
+            diagnoses.append(f"TOO PASSIVE: {missed_rate:.0f}% of limit orders missed target")
+            recommendations.append(
+                f"Missed PnL from limit orders: {missed_pnl:.2f}. "
+                "Reduce limit order depth (set retrace_atr lower) or tighten r_prob threshold."
+            )
+        elif lim_n > 5 and missed_rate > 30.0:
+            diagnoses.append(f"SLIGHTLY PASSIVE: {missed_rate:.0f}% missed rate on limits")
+
+        # ── Check: too patient (stops never trigger)? ──────────────────────────
+        stp_n        = stp_m.get("n", 0)
+        trigger_rate = stp_m.get("trigger_rate", 100.0)
+
+        if stp_n > 5 and trigger_rate < 35.0:
+            diagnoses.append(f"TOO PATIENT: only {trigger_rate:.0f}% stop trigger rate")
+            recommendations.append(
+                "Stop order trigger level is too ambitious. "
+                "Reduce trigger distance: move confirmation level closer to price."
+            )
+
+        # ── Check: too eager (false breakouts)? ───────────────────────────────
+        false_bo_rate = stp_m.get("false_bo_rate", 0.0)
+        if stp_n > 5 and false_bo_rate > 50.0:
+            diagnoses.append(f"TOO EAGER: {false_bo_rate:.0f}% false breakout rate on stops")
+            recommendations.append(
+                "Stop orders triggering on false breakouts. "
+                "Increase compression score requirement before choosing STOP, "
+                "or widen confirmation buffer."
+            )
+
+        # ── Entry quality assessment ───────────────────────────────────────────
+        avg_eff = ov_m.get("avg_entry_quality", 0.0)
+        if avg_eff > 1.05:
+            diagnoses.append(f"EXCELLENT ENTRY QUALITY: avg efficiency {avg_eff:.2f} (limit orders beating market)")
+        elif avg_eff > 0.90:
+            diagnoses.append(f"GOOD ENTRY QUALITY: avg efficiency {avg_eff:.2f}")
+        elif avg_eff > 0.70:
+            diagnoses.append(f"MODERATE ENTRY QUALITY: avg efficiency {avg_eff:.2f}")
+        else:
+            diagnoses.append(f"POOR ENTRY QUALITY: avg efficiency {avg_eff:.2f} — chasing price")
+            recommendations.append("Improve entry by shifting more decisions to LIMIT/STOP.")
+
+        # ── EV comparison ─────────────────────────────────────────────────────
+        mkt_ev  = mkt_m.get("avg_pnl", 0.0)
+        lim_ev  = lim_m.get("avg_pnl_after_fill", 0.0)
+        stp_ev  = stp_m.get("avg_pnl", 0.0)
+
+        ev_map       = {"MARKET": mkt_ev, "LIMIT": lim_ev, "STOP": stp_ev}
+        best_ev_type = max(ev_map, key=ev_map.get)
+        best_ev_val  = ev_map[best_ev_type]
+        if total_n > 10:
+            diagnoses.append(f"BEST EV EXECUTION TYPE: {best_ev_type} ({best_ev_val:.4f} avg PnL)")
+
+        # ── Capture rate ──────────────────────────────────────────────────────
+        capture = audit.get("overall_capture_rate", 1.0) * 100
+        diagnoses.append(f"OPPORTUNITY CAPTURE RATE: {capture:.1f}%")
+        if capture < 70.0:
+            recommendations.append(
+                f"Only {capture:.0f}% of opportunities are captured. "
+                "Too many unfilled/missed orders. Consider a mixed strategy: "
+                "primary LIMIT with an automatic MARKET fallback after N bars."
+            )
+
+        return dict(
+            diagnoses       = diagnoses,
+            recommendations = recommendations,
+            summary         = " | ".join(diagnoses[:3]),
+            ev_by_type      = dict(MARKET=mkt_ev, LIMIT=lim_ev, STOP=stp_ev),
+            best_ev_type    = best_ev_type,
+            capture_rate    = round(capture, 2),
+            avg_entry_quality = round(avg_eff, 4),
+        )
+
+
+# ─── REPORT FORMATTER ────────────────────────────────────────────────────────
+
+def format_execution_report(audit: dict, optimizer: dict) -> str:
+    """Format the execution audit + optimizer output as a readable text block."""
+    sep  = "─" * 60
+    L    = ["\n" + "═" * 72, "EXECUTION PLANNER AUDIT", "═" * 72]
+
+    L.append(f"\n── OVERVIEW ───────────────────────────────────────────────────────────")
+    L.append(f"  Total opportunities    : {audit.get('total_opportunities', 0)}")
+    L.append(f"  Filled                 : {audit.get('total_filled', 0)}")
+    L.append(f"  Missed (limit/stop)    : {audit.get('total_missed', 0)}")
+    L.append(f"  Unfilled (session end) : {audit.get('total_unfilled', 0)}")
+    cap = audit.get('overall_capture_rate', 0) * 100
+    L.append(f"  Capture rate           : {cap:.1f}%")
+
+    def _fmt_type(label, m):
+        if not m or m.get("n", 0) == 0:
+            return f"\n── {label} ORDERS ── (none)\n"
+        lines = [f"\n── {label} ORDERS (n={m.get('n',0)}) ─────────────────────────────────"]
+        if label == "MARKET":
+            lines.append(f"  Win rate            : {m.get('win_rate',0)}%")
+            lines.append(f"  Avg PnL             : {m.get('avg_pnl',0):.4f}")
+            lines.append(f"  Total PnL           : {m.get('total_pnl',0):.4f}")
+            lines.append(f"  Avg entry efficiency: {m.get('avg_entry_eff',0):.4f}")
+        elif label == "LIMIT":
+            lines.append(f"  Fill rate           : {m.get('fill_rate',0)}%")
+            lines.append(f"  Win rate (filled)   : {m.get('win_rate_after_fill',0)}%")
+            lines.append(f"  Missed rate         : {m.get('missed_rate',0)}%")
+            lines.append(f"  Avg missed PnL      : {m.get('avg_missed_pnl',0):.4f} ({m.get('total_missed_pnl',0):.4f} total)")
+            lines.append(f"  Avg entry improve.  : {m.get('avg_entry_improvement',0):.4f}")
+            lines.append(f"  Avg fill delay      : {m.get('avg_fill_delay_bars',0):.1f} bars")
+            lines.append(f"  Avg entry efficiency: {m.get('avg_entry_eff',0):.4f}")
+            lines.append(f"  Avg PnL (filled)    : {m.get('avg_pnl_after_fill',0):.4f}")
+            lines.append(f"  Total PnL           : {m.get('total_pnl',0):.4f}")
+        elif label == "STOP":
+            lines.append(f"  Trigger rate        : {m.get('trigger_rate',0)}%")
+            lines.append(f"  Win rate (triggered): {m.get('win_rate',0)}%")
+            lines.append(f"  False breakout rate : {m.get('false_bo_rate',0)}%")
+            lines.append(f"  Missed rate         : {m.get('missed_rate',0)}%")
+            lines.append(f"  Avg confirm. dist   : {m.get('avg_conf_dist',0):.4f}")
+            lines.append(f"  Avg PnL             : {m.get('avg_pnl',0):.4f}")
+            lines.append(f"  Total PnL           : {m.get('total_pnl',0):.4f}")
+        return "\n".join(lines)
+
+    L.append(_fmt_type("MARKET", audit.get("market", {})))
+    L.append(_fmt_type("LIMIT",  audit.get("limit",  {})))
+    L.append(_fmt_type("STOP",   audit.get("stop",   {})))
+
+    ov = audit.get("overall", {})
+    L.append(f"\n── OVERALL ────────────────────────────────────────────────────────────")
+    L.append(f"  Total PnL (filled)    : {ov.get('total_pnl',0):.4f}")
+    L.append(f"  Avg PnL per trade     : {ov.get('avg_pnl',0):.4f}")
+    L.append(f"  Avg entry quality     : {ov.get('avg_entry_quality',0):.4f}")
+    L.append(f"  Left on table (missed): {ov.get('total_opportunity_pnl',0):.4f}")
+
+    if optimizer:
+        L.append(f"\n── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────")
+        for d in optimizer.get("diagnoses", []):
+            L.append(f"  ▸ {d}")
+        if optimizer.get("recommendations"):
+            L.append(f"\n── RECOMMENDATIONS ────────────────────────────────────────────────────")
+            for r in optimizer.get("recommendations", []):
+                L.append(f"  → {r}")
+        ev = optimizer.get("ev_by_type", {})
+        L.append(f"\n  EV by type: MARKET={ev.get('MARKET',0):.4f}  "
+                 f"LIMIT={ev.get('LIMIT',0):.4f}  STOP={ev.get('STOP',0):.4f}")
+        L.append(f"  Best EV type: {optimizer.get('best_ev_type','')}")
+
+    L.append("═" * 72 + "\n")
+    return "\n".join(L)

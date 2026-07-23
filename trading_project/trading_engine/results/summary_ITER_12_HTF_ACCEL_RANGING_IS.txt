@@ -1,0 +1,195 @@
+========================================================================
+DYNAMIC OPPORTUNITY SCORING ENGINE — ITERATION AUDIT
+Label  : ITER_12_HTF_ACCEL_RANGING_IS
+Period : 2024-01-01 → 2025-06-30
+Opportunities: 464  (filled=451, missed=0, unfilled=13)
+  Filled:  standard=385, forced=63, degenerate=3
+TP src : structural=162, rr_fallback=289
+========================================================================
+
+── HYPOTHESIS ─────────────────────────────────────────────────────────
+Four targeted decision fixes. (1) HTF penalty extended to TRENDING sub_clf: TRENDING_DOWN+SHORT+htf>0.60 had WR=0% WRONG_DIR 4/4 — with-trend trades in TRENDING sessions still fail when HTF contradicts session direction. Remove TRENDING exclusion so HTF-contradicted bars yield daily selection to better-aligned setups. (2) RANGING+ACCELERATING reversal: in ranging markets, ACCELERATING bar marks the range EXTREME not continuation — bullish bar at resistance=SHORT, bearish at support=LONG. Swap scores so bot fades the range spike instead of chasing it. (3) ACCELERATING LIMIT boost: ACCELERATING bars are momentum PEAKS. TRENDING_DOWN+ACCEL+SHORT MARKET had WR=10%, 7/10 TIMING — MFE 22-161pts proves direction right but dead-cat bounce hits tight MARKET SL first. LIMIT enters after the bounce at a better structural level. (4) ACCELERATING MARKET penalty: yield execution decision to LIMIT for ACCELERATING except TRENDING_UP+LONG (WR=42.9% — preserved).
+
+── EDIT MADE ───────────────────────────────────────────────────────────
+scoring.py: HTF penalty applies to ALL sub_classifiers (remove TRENDING exclusion). RANGING+ACCELERATING swap score_long,score_short (fade range extreme). execution.py: Replace TRENDING LIMIT/MARKET changes with ACCELERATING LIMIT boost (x1.60, bypass TierA) and ACCELERATING MARKET penalty (x0.75, exempt TRENDING_UP LONG).
+
+── PERFORMANCE SUMMARY ─────────────────────────────────────────────────
+  [All        ]  n= 451  WR=34.81%  Exp=10.7889  AvgW=61.6308  AvgL=-16.3613  TotalPnL=4865.8149  MaxDD=-345.5387  Sharpe=3.147
+  [Standard   ]  n= 385  WR=36.36%  Exp=12.267  AvgW=65.6832  AvgL=-18.2566  TotalPnL=4722.7821  MaxDD=-331.7709  Sharpe=3.343
+  [Forced     ]  n=  63  WR=26.98%  Exp=2.4015  AvgW=28.2579  AvgL=-7.1542  TotalPnL=151.2922  MaxDD=-99.643  Sharpe=1.974
+  [Degenerate ]  n=   3  WR=0.0%  Exp=-2.7531  AvgW=0.0  AvgL=-2.7531  TotalPnL=-8.2594  MaxDD=-8.2594  Sharpe=-11.225
+
+── TIER BREAKDOWN ──────────────────────────────────────────────────────
+  [Tier-A  ]  n= 236  WR=38.14%  Exp=14.923  TotalPnL=3521.827
+  [Tier-B  ]  n= 149  WR=33.56%  Exp=8.0601  TotalPnL=1200.955
+  [Tier-C  ]  n=  66  WR=25.76%  Exp=2.1672  TotalPnL=143.0328
+
+── RR-FALLBACK TP BUCKET ───────────────────────────────────────────────
+  [RR-Fallback]  n= 289  WR=34.26%  Exp=14.6843  TotalPnL=4243.7704
+
+── SETUP SCENARIO BREAKDOWN ────────────────────────────────────────────
+tier        scenario  forced   n  avg_quality  win_rate  avg_pnl  total_pnl
+   A HIGH_CONVICTION   False 236       4.5975      38.1  14.9230  3521.8270
+   B   MODERATE_CONV   False 149       3.8054      33.6   8.0601  1200.9550
+   C  LOW_CONVICTION    True  35       2.9429      28.6   2.8585   100.0462
+   C      MIN_FORCED    True  31       1.7419      22.6   1.3867    42.9866
+
+── BEST / WORST DAYS ───────────────────────────────────────────────────
+  Best day : 2025-04-10  PnL=454.5897
+  Worst day: 2025-05-16  PnL=-176.0946
+  Best trade : date=2025-04-10  tier=A  score=0.943  regime=TRENDING  pnl=454.5897
+    narrative: LONG | Tier-A | TRENDING | bullish rejection | sweep+reclaim(SSL_SWING_LOW) | uptrend hh hl
+  Worst trade: date=2025-05-16  tier=A  score=0.849  regime=BALANCED_ROTATION  pnl=-176.0946
+    narrative: LONG | Tier-A | BALANCED_ROTATION | strong bullish rejection | sweep+reclaim(SSL_ROUND_NUMBER)
+
+── REGIME BREAKDOWN ────────────────────────────────────────────────────
+  main_regime          sub_classifier setup_tier  forced   n  win_rate  avg_pnl  total_pnl
+      RANGING            ACCELERATING          A   False   3      33.3  14.9244    44.7732
+      RANGING            ACCELERATING          B   False   2       0.0 -19.6058   -39.2116
+      RANGING       BALANCED_ROTATION          A   False  38      55.3  26.2005   995.6206
+      RANGING       BALANCED_ROTATION          B   False  28      32.1  10.5058   294.1633
+      RANGING       BALANCED_ROTATION          C    True  11      27.3   2.6723    29.3953
+      RANGING          CHOPPY_WHIPSAW          A   False   1       0.0  -2.7886    -2.7886
+      RANGING     COMPRESSION_SQUEEZE          A   False 134      37.3  11.8680  1590.3115
+      RANGING     COMPRESSION_SQUEEZE          B   False  76      39.5   8.2666   628.2595
+      RANGING     COMPRESSION_SQUEEZE          C    True  25      36.0   7.0649   176.6227
+ TRANSITIONAL          LIQUIDITY_GRAB          A   False   1       0.0  -2.2724    -2.2724
+TRENDING_DOWN            ACCELERATING          A   False   3      33.3  11.9619    35.8858
+TRENDING_DOWN            ACCELERATING          B   False  14      14.3   5.5367    77.5143
+TRENDING_DOWN            ACCELERATING          C    True   1       0.0   0.0000     0.0000
+TRENDING_DOWN       BALANCED_ROTATION          A   False   6      16.7 -15.5312   -93.1874
+TRENDING_DOWN       BALANCED_ROTATION          B   False   1     100.0  35.8071    35.8071
+TRENDING_DOWN     COMPRESSION_SQUEEZE          B   False   2       0.0  -7.0031   -14.0062
+TRENDING_DOWN     COMPRESSION_SQUEEZE          C    True   1       0.0   0.0000     0.0000
+TRENDING_DOWN DECELERATING_EXHAUSTING          B   False   1     100.0  55.0375    55.0375
+TRENDING_DOWN DECELERATING_EXHAUSTING          C    True   4      25.0  -5.4362   -21.7447
+TRENDING_DOWN          LIQUIDITY_GRAB          B   False   1     100.0  43.5500    43.5500
+TRENDING_DOWN              RESUMPTION          B   False   2       0.0 -12.2056   -24.4113
+TRENDING_DOWN              RESUMPTION          C    True   1     100.0  18.8463    18.8463
+TRENDING_DOWN    RETRACEMENT_IN_TREND          A   False   2      50.0  47.7913    95.5826
+TRENDING_DOWN    RETRACEMENT_IN_TREND          B   False   2       0.0  -7.6149   -15.2297
+TRENDING_DOWN    RETRACEMENT_IN_TREND          C    True   3      33.3   2.8506     8.5517
+TRENDING_DOWN                TRENDING          A   False  10      10.0 -14.7221  -147.2207
+TRENDING_DOWN                TRENDING          B   False   2       0.0 -19.9473   -39.8947
+TRENDING_DOWN                TRENDING          C    True   5      20.0   2.9347    14.6737
+  TRENDING_UP            ACCELERATING          A   False  12      41.7   4.8242    57.8908
+  TRENDING_UP            ACCELERATING          B   False   7      28.6  23.5843   165.0901
+  TRENDING_UP            ACCELERATING          C    True   1       0.0 -18.8823   -18.8823
+  TRENDING_UP       BALANCED_ROTATION          A   False   3       0.0 -37.8664  -113.5993
+  TRENDING_UP       BALANCED_ROTATION          B   False   5      40.0   0.4336     2.1681
+  TRENDING_UP       BALANCED_ROTATION          C    True   1     100.0  25.2600    25.2600
+  TRENDING_UP          CHOPPY_WHIPSAW          A   False   1     100.0  80.4898    80.4898
+  TRENDING_UP     COMPRESSION_SQUEEZE          A   False   9      33.3  24.5518   220.9661
+  TRENDING_UP     COMPRESSION_SQUEEZE          B   False   2       0.0  -5.5982   -11.1964
+  TRENDING_UP DECELERATING_EXHAUSTING          A   False   1       0.0   0.0000     0.0000
+  TRENDING_UP DECELERATING_EXHAUSTING          B   False   2      50.0  10.1308    20.2616
+  TRENDING_UP DECELERATING_EXHAUSTING          C    True   5       0.0  -5.1781   -25.8904
+  TRENDING_UP    RETRACEMENT_IN_TREND          A   False   1     100.0 102.9151   102.9151
+  TRENDING_UP    RETRACEMENT_IN_TREND          B   False   2      50.0  11.5267    23.0534
+  TRENDING_UP                TRENDING          A   False  11      36.4  59.6782   656.4599
+  TRENDING_UP                TRENDING          C    True   8       0.0  -7.9749   -63.7995
+
+── LAYER ATTRIBUTION  (mean scores: Win vs Loss) ────────────────────────
+      structure_score  character_score  location_score  liquidity_score  exhaustion_score
+Loss           30.550           53.390          61.371           82.081            24.865
+Win            28.993           54.278          64.923           87.505            27.256
+
+── BEHAVIOR ENGINE ATTRIBUTION ─────────────────────────────────────────
+  Sweep types encountered:
+    NONE                            n=109  WR=27%
+    SSL_SWING_LOW                   n= 79  WR=35%
+    SSL_SESSION_LOW                 n= 62  WR=42%
+    BSL_SWING_HIGH                  n= 62  WR=31%
+    BSL_SESSION_HIGH                n= 47  WR=47%
+    SSL_ROUND_NUMBER                n= 21  WR=29%
+    BSL_RECENT_HIGH                 n= 19  WR=32%
+    BSL_PDH                         n= 17  WR=41%
+
+  Sweep+Reclaim:  n=342  WR=37.43%  Exp=12.8898
+  No-Reclaim:     n=109  WR=26.61%  Exp=4.1973
+
+  Penalized trades: n=414  WR=35.51%  Exp=12.8474
+  Clean trades:     n=37  WR=27.03%  Exp=-12.2432
+
+  Narrative boosted: n=408  WR=34.07%  Exp=11.1191
+  Narrative dampened:n=43  WR=41.86%  Exp=7.656
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 464
+  Filled                 : 451
+  Missed (limit/stop)    : 0
+  Unfilled (session end) : 13
+  Capture rate           : 97.2%
+
+── MARKET ORDERS (n=345) ─────────────────────────────────
+  Win rate            : 37.1%
+  Avg PnL             : 12.6167
+  Total PnL           : 4352.7689
+  Avg entry efficiency: 0.9988
+
+── LIMIT ORDERS (n=39) ─────────────────────────────────
+  Fill rate           : 79.49%
+  Win rate (filled)   : 19.35%
+  Missed rate         : 0.0%
+  Avg missed PnL      : 0.0000 (0.0000 total)
+  Avg entry improve.  : 1.3800
+  Avg fill delay      : 4.2 bars
+  Avg entry efficiency: 1.0199
+  Avg PnL (filled)    : 3.4485
+  Total PnL           : 106.9043
+
+── STOP ORDERS (n=80) ─────────────────────────────────
+  Trigger rate        : 93.75%
+  Win rate (triggered): 30.67%
+  False breakout rate : 50.67%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 0.8651
+  Avg PnL             : 5.4152
+  Total PnL           : 406.1418
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 4865.8149
+  Avg PnL per trade     : 10.7889
+  Avg entry quality     : 0.9962
+  Left on table (missed): 0.0000
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ MARKET-BIASED (adequate entry quality)
+  ▸ TOO EAGER: 51% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 1.00
+  ▸ BEST EV EXECUTION TYPE: MARKET (12.6167 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 97.2%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=12.6167  LIMIT=3.4485  STOP=5.4152
+  Best EV type: MARKET
+════════════════════════════════════════════════════════════════════════
+
+
+── EXECUTION TYPE × ANALYSIS QUALITY ──────────────────────────────────
+  MARKET : n=345  WR=37.1%  Exp=12.6167  PnL=4352.7689
+    └ Tier-A: n=227  WR=39.65%  Exp=16.1554
+    └ Tier-B: n=104  WR=32.69%  Exp=6.4541
+  LIMIT  : n= 31  WR=19.35%  Exp=3.4485  PnL=106.9043
+    └ Tier-A: n=4  WR=0.0%  Exp=-19.8066
+    └ Tier-B: n=21  WR=19.05%  Exp=7.4797
+  STOP   : n= 75  WR=30.67%  Exp=5.4152  PnL=406.1418
+    └ Tier-A: n=5  WR=0.0%  Exp=-13.2436
+    └ Tier-B: n=24  WR=50.0%  Exp=15.5274
+
+── EXECUTION PROBABILITY CALIBRATION ──────────────────────────────────
+  Avg retracement_prob — Wins: 0.557  Losses: 0.556
+  Avg continuation_prob — Wins: 0.548  Losses: 0.530
+  Avg r_prob overall: 0.556
+  Avg c_prob overall: 0.536
+  Avg entry efficiency Tier-A (n=236): 0.9991
+  Avg entry efficiency Tier-B (n=149): 0.9965
+  Avg entry efficiency Tier-C (n=66): 0.9851
+
+========================================================================

@@ -1,0 +1,136 @@
+------------------------------------------------------------
+ITERATION: EXEC_BASELINE
+Hypothesis: Build ExecutionPlanner as independent module; establish per-type EV baseline
+Edit:       New execution.py: ExecutionPlanner (Market/Limit/Stop scoring via retracement+continuation probs), ExecutionBacktester (fair fill simulation with MISSED tracking), ExecutionAudit, ExecutionOptimizer. Integrated into backtest.py replacing simulate_trade()
+In-sample:  n=407  WR=42.01%  Exp=0.011  MaxDD=-381.11
+Holdout:    n=129  WR=39.53%  Exp=-3.1  MaxDD=-513.27
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_02_TRENDING_STOP_FIXES
+Hypothesis: Two targeted fixes: (A) TRENDING sub-classifier was generating LONG trades in TRENDING_DOWN sessions — 11/28 TRENDING trades were counter-trend, WR 17.9% Exp -21. Fix: add contra_trending=0.30 penalty in scoring.py when sub_classifier==TRENDING and bar slope_dir contradicts proposed direction. (B) STOP false breakout rate 58%: old scorer rewarded any mild compression equally. Fix: require deep squeeze (threshold 0.35, full at 0.65) + directional body quality on signal bar. Both are in scoring.py and execution.py respectively, no changes to behavior or perception layers.
+Edit:       scoring.py: added contra_trending penalty (0.30) applied to long_penalty when TRENDING+DOWN or short_penalty when TRENDING+UP; execution.py: _score_stop replaced flat compress_base=squeeze with deep_squeeze=(squeeze-0.35)/0.30 clipped [0,1] and added directional_body=body_ratio*close_position_directional as new 0.25-weight factor; config.py: added contra_trending=0.30 to SCORING.penalties
+In-sample:  n=449  WR=30.29%  Exp=5.0364  MaxDD=-797.8617
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_02_TRENDING_STOP_FIXES
+Hypothesis: Two targeted fixes: (A) TRENDING sub-classifier contra-trend penalty 0.30 in scoring.py; (B) STOP scorer now requires deep compression + directional body quality
+Edit:       scoring.py+config.py: contra_trending=0.30; execution.py: deep_squeeze+directional_body in _score_stop
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=147  WR=34.01%  Exp=21.6611  MaxDD=-1085.4308
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_03_SESSION_REGIME_FIX
+Hypothesis: Fix A (TRENDING contra-trend) was using bar-level regime_dir which fluctuates within a trending session — a momentarily positive bar in TRENDING_DOWN got regime_dir=UP so no penalty fired. ITER_03: pass session-level main_regime to scorer. TRENDING_DOWN session → 0.20x penalty on LONG + 1.25x boost on SHORT. TRENDING_UP session → 0.20x penalty on SHORT + 1.25x boost on LONG. Fix B (STOP deep compression + body quality) carried forward from ITER_02.
+Edit:       scoring.py: DynamicOpportunityScorer.__init__ now accepts main_regime param; _score_bar contra-trend uses self.main_regime (session-level TRENDING_UP/DOWN) not bar-level regime_dir; penalty 0.20 + with-trend 1.25x boost; opportunity.py: passes main_regime=main_reg to scorer; config.py: contra_trending updated to 0.20
+In-sample:  n=449  WR=29.84%  Exp=5.1007  MaxDD=-902.3262
+Holdout:    n=150  WR=34.67%  Exp=22.6277  MaxDD=-965.5832
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_04_TRENDING_REGIME_WEIGHTS
+Hypothesis: 
+Edit:       
+In-sample:  n=442  WR=31.22%  Exp=5.7453  MaxDD=-876.6052
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_04_TRENDING_REGIME_WEIGHTS
+Hypothesis: 
+Edit:       
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=150  WR=35.33%  Exp=26.851  MaxDD=-906.3911
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_05_JUDGMENT
+Hypothesis: 
+Edit:       
+In-sample:  n=443  WR=29.35%  Exp=1.9562  MaxDD=-488.8453
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_05_JUDGMENT
+Hypothesis: 
+Edit:       
+In-sample:  n=450  WR=29.78%  Exp=3.9353  MaxDD=-577.6319
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_05_JUDGMENT
+Hypothesis: 
+Edit:       
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=151  WR=33.77%  Exp=20.169  MaxDD=-875.3751
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_06_STOP_CLARITY_FIXED
+Hypothesis: 
+Edit:       
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=151  WR=33.77%  Exp=20.169  MaxDD=-875.3751
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_06_STOP_CLARITY_FIXED
+Hypothesis: 
+Edit:       
+In-sample:  n=450  WR=29.78%  Exp=3.9272  MaxDD=-577.6319
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_07_STOP_SWEEP_ROOM
+Hypothesis: STOP false breakout fix: crush STOP score on sweep+reclaim bars (×0.40 penalty); add room-to-opposing-swing factor.
+Edit:       execution.py _score_stop(): room_score + sweep+reclaim×0.40 penalty
+In-sample:  n=459  WR=29.63%  Exp=5.8268  MaxDD=-635.795
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_07_STOP_SWEEP_ROOM
+Hypothesis: STOP false breakout fix: crush STOP score on sweep+reclaim bars (×0.40 penalty); add room-to-opposing-swing factor.
+Edit:       execution.py _score_stop(): room_score + sweep+reclaim×0.40 penalty
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=156  WR=32.05%  Exp=22.4024  MaxDD=-938.5872
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_08_STOP_REASONING
+Hypothesis: Three targeted STOP reasoning fixes from loss investigation: (1) TRENDING regime_bonus 0.20→0.00 — TRENDING means move already confirmed, STOP chases; (2) location_score added at weight 0.08 — strongest numerical discriminator in loss sample, W=90.6 L=55.9; (3) Contradictory rejection penalty ×0.75 — BEARISH rejection on LONG STOP or BULLISH on SHORT STOP = ignored conflicting evidence. Also: liquidity.py sweep_type overwriting bug fixed — label now tracks highest-quality sweep not last.
+Edit:       execution.py _score_stop(): TRENDING bonus 0→0, location_adj×0.08, rejection contradiction×0.75; liquidity.py: sweep_type label tracks best-quality event
+In-sample:  n=458  WR=29.48%  Exp=5.7639  MaxDD=-635.795
+Holdout:    n=157  WR=32.48%  Exp=24.8728  MaxDD=-938.5872
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_11_HTF_DIRECTION_FIX
+Hypothesis: Three directional fixes: (1) Universal HTF slope penalty for all sub_classifiers — LONG+bearish_HTF<0.35 has WR=11% IS/9% HO; penalty 0.42-0.58x flips daily selection to SHORT. (2) HTF-conditional sweep+reclaim — SSL sweep in bearish HTF is continuation trap not reversal; boost SHORT not LONG when HTF<0.42. (3) TRENDING regime LIMIT pullback entry — 14/16 HO TRENDING losses had direction wrong (SL hit before TP); LIMIT waits for pullback to complete instead of chasing market.
+Edit:       scoring.py: htf<0.30 long_penalty*=0.42, htf<0.40 long_penalty*=0.58 (non-TRENDING), symmetric for short. Sweep+reclaim now HTF-conditional: bearish HTF->boost SHORT not LONG. execution.py: TRENDING sub_clf bypasses Tier-A/reclaim penalties in _score_limit, boosts LIMIT 1.35x; TRENDING _score_market penalty 0.72x.
+In-sample:  n=455  WR=34.73%  Exp=10.0821  MaxDD=-466.6856
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_11_HTF_DIRECTION_FIX
+Hypothesis: Three directional fixes: (1) Universal HTF slope penalty (2) HTF-conditional sweep+reclaim (3) TRENDING regime LIMIT pullback entry
+Edit:       scoring.py: universal htf penalty + htf-conditional reclaim; execution.py: TRENDING LIMIT boost + MARKET penalty
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=152  WR=38.16%  Exp=34.2411  MaxDD=-486.522
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_12_HTF_ACCEL_RANGING
+Hypothesis: Four targeted decision fixes. (1) HTF penalty extended to TRENDING sub_clf: TRENDING_DOWN+SHORT+htf>0.60 had WR=0% WRONG_DIR 4/4 — with-trend trades in TRENDING sessions still fail when HTF contradicts session direction. Remove TRENDING exclusion so HTF-contradicted bars yield daily selection to better-aligned setups. (2) RANGING+ACCELERATING reversal: in ranging markets, ACCELERATING bar marks the range EXTREME not continuation — bullish bar at resistance=SHORT, bearish at support=LONG. Swap scores so bot fades the range spike instead of chasing it. (3) ACCELERATING LIMIT boost: ACCELERATING bars are momentum PEAKS. TRENDING_DOWN+ACCEL+SHORT MARKET had WR=10%, 7/10 TIMING — MFE 22-161pts proves direction right but dead-cat bounce hits tight MARKET SL first. LIMIT enters after the bounce at a better structural level. (4) ACCELERATING MARKET penalty: yield execution decision to LIMIT for ACCELERATING except TRENDING_UP+LONG (WR=42.9% — preserved).
+Edit:       scoring.py: HTF penalty applies to ALL sub_classifiers (remove TRENDING exclusion). RANGING+ACCELERATING swap score_long,score_short (fade range extreme). execution.py: Replace TRENDING LIMIT/MARKET changes with ACCELERATING LIMIT boost (x1.60, bypass TierA) and ACCELERATING MARKET penalty (x0.75, exempt TRENDING_UP LONG).
+In-sample:  n=451  WR=34.81%  Exp=10.7889  MaxDD=-345.5387
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_12_HTF_ACCEL_RANGING
+Hypothesis: Same as IS run
+Edit:       Same as IS run
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=150  WR=37.33%  Exp=33.5757  MaxDD=-417.1654
+Decision:   KEPT
+

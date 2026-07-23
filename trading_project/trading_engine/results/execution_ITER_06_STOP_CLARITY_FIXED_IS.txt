@@ -1,0 +1,57 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 464
+  Filled                 : 450
+  Missed (limit/stop)    : 0
+  Unfilled (session end) : 14
+  Capture rate           : 97.0%
+
+── MARKET ORDERS (n=312) ─────────────────────────────────
+  Win rate            : 30.13%
+  Avg PnL             : 3.7129
+  Total PnL           : 1158.4128
+  Avg entry efficiency: 0.9991
+
+── LIMIT ORDERS (n=15) ─────────────────────────────────
+  Fill rate           : 86.67%
+  Win rate (filled)   : 30.77%
+  Missed rate         : 0.0%
+  Avg missed PnL      : 0.0000 (0.0000 total)
+  Avg entry improve.  : 1.8954
+  Avg fill delay      : 6.8 bars
+  Avg entry efficiency: 1.0213
+  Avg PnL (filled)    : 0.1110
+  Total PnL           : 1.4426
+
+── STOP ORDERS (n=137) ─────────────────────────────────
+  Trigger rate        : 91.24%
+  Win rate (triggered): 28.8%
+  False breakout rate : 58.4%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 0.8973
+  Avg PnL             : 4.8592
+  Total PnL           : 607.3989
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 1767.2544
+  Avg PnL per trade     : 3.9272
+  Avg entry quality     : 0.9931
+  Left on table (missed): 0.0000
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ MARKET-BIASED (adequate entry quality)
+  ▸ TOO EAGER: 58% false breakout rate on stops
+  ▸ GOOD ENTRY QUALITY: avg efficiency 0.99
+  ▸ BEST EV EXECUTION TYPE: STOP (4.8592 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 97.0%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=3.7129  LIMIT=0.1110  STOP=4.8592
+  Best EV type: STOP
+════════════════════════════════════════════════════════════════════════
