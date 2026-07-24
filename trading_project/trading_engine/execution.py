@@ -395,6 +395,59 @@ class ExecutionPlanner:
 
         return c_prob, factors
 
+    def _context_conflict_pressure(
+        self, trade: dict, df: pd.DataFrame, i: int, direction: str,
+        r_prob: float, c_prob: float
+    ) -> float:
+        """
+        Estimate how much the trade context contains contradictory or low-quality
+        evidence. Higher values mean the market is not yet offering clean
+        confirmation, so aggressive execution should be penalised and patient
+        execution should be favoured.
+        """
+        pressure = 0.0
+        rejection_lbl = str(trade.get("rejection_label", "")).upper()
+        struct_label = str(trade.get("struct_label", "")).upper()
+        htf = float(trade.get("htf_slope", 0.5))
+        location = float(trade.get("location_score", 50.0)) / 100.0
+
+        if direction == "LONG":
+            if "BEARISH_REJECTION" in rejection_lbl or "BULLISH_REJECTION" in rejection_lbl:
+                pressure += 0.35
+            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl:
+                pressure += 0.15
+            if htf < 0.38:
+                pressure += 0.25
+            if htf < 0.25:
+                pressure += 0.10
+            if location < 0.35:
+                pressure += 0.15
+            if float(trade.get("acceptance_long", 0.5)) < 0.30:
+                pressure += 0.15
+            if "WEAK" in struct_label or "MIXED" in struct_label:
+                pressure += 0.10
+            if c_prob < r_prob + 0.05 and r_prob > 0.55:
+                pressure += 0.10
+        else:
+            if "BULLISH_REJECTION" in rejection_lbl or "BEARISH_REJECTION" in rejection_lbl:
+                pressure += 0.35
+            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl:
+                pressure += 0.15
+            if htf > 0.62:
+                pressure += 0.25
+            if htf > 0.75:
+                pressure += 0.10
+            if location < 0.35:
+                pressure += 0.15
+            if float(trade.get("acceptance_short", 0.5)) < 0.30:
+                pressure += 0.15
+            if "WEAK" in struct_label or "MIXED" in struct_label:
+                pressure += 0.10
+            if c_prob < r_prob + 0.05 and r_prob > 0.55:
+                pressure += 0.10
+
+        return float(np.clip(pressure, 0.0, 1.0))
+
     # ── Limit Score ───────────────────────────────────────────────────────────
 
     def _score_limit(
@@ -448,8 +501,32 @@ class ExecutionPlanner:
         # Penalise when continuation is very high (limit will miss the move)
         continuation_penalty = (1.0 - min(c_prob, 0.95)) * 0.5
 
+        conflict_pressure = self._context_conflict_pressure(
+            trade, df, i, direction, r_prob, c_prob
+        )
+
         score = 0.4 * base + 0.2 * continuation_penalty + 0.15 * r_improvement \
                 + 0.15 * fvg_bonus + 0.10 * fade_bonus
+
+        if conflict_pressure > 0.0:
+            score *= (1.0 + 0.35 * conflict_pressure)
+
+        # General rule: when contradictory evidence and weak structural location are
+        # both present, the planner should be more patient. Aggressive early entry
+        # in these conditions repeatedly produces losses because the market is not
+        # yet offering clean acceptance. A patient LIMIT entry is preferred to a
+        # rushed MARKET or STOP entry.
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+        if conflict_pressure > 0.45 and location_adj < 0.45:
+            score *= 1.25
+
+        # Strong contradiction reversal: when explicit rejection and weak structure
+        # both oppose the current direction, the planner should not keep a market
+        # entry alive just because the raw retracement probability is moderate.
+        # In these cases, the better decision is to wait for a cleaner pullback or
+        # to avoid the trade until the market proves the thesis.
+        if conflict_pressure > 0.60 and location_adj < 0.35:
+            score *= 1.50
 
         # ── ITER_12: ACCELERATING sub_clf → LIMIT pullback entry ────────────────
         # Root cause: ACCELERATING bars are momentum PEAK bars. The bot selects the
@@ -554,6 +631,12 @@ class ExecutionPlanner:
         # This does not eliminate LIMIT — it reserves it for bars where the market
         # has genuinely extended and a pullback is the most probable next move.
         r_gate = float(np.clip((r_prob - 0.45) / 0.27, 0.0, 1.0))
+        # Keep LIMIT alive in strong contradiction cases even when r_prob is only
+        # moderately above the gate threshold. These are the setups where the bot
+        # should wait for a cleaner pullback rather than chase with MARKET.
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+        if conflict_pressure > 0.60 and location_adj < 0.35:
+            r_gate = max(r_gate, 0.25)
         # Boost LIMIT for cases where historical analysis shows MARKET entries
         # are entering too early (dir-right losses) for CS/BR/ACCELERATING
         sub_clf_exec = trade.get("sub_classifier", "")
@@ -609,8 +692,30 @@ class ExecutionPlanner:
         # Penalise when retracement is very high (patience would help)
         ret_penalty = r_prob * 0.4
 
+        conflict_pressure = self._context_conflict_pressure(
+            trade, df, i, trade["direction"], r_prob, c_prob
+        )
+
         score = 0.4 * base + 0.25 * sweep_bonus + 0.15 * bos_bonus \
                 + 0.20 * time_pressure - 0.20 * ret_penalty
+
+        if conflict_pressure > 0.0:
+            score *= (1.0 - 0.55 * conflict_pressure)
+
+        # General rule: contradictory context plus poor location is not a strong
+        # signal to chase immediately. When the market is rejecting the thesis or
+        # the setup is entering from a weak structural zone, aggressive market
+        # execution should be suppressed in favour of a more patient plan.
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+        if conflict_pressure > 0.45 and location_adj < 0.45:
+            score *= 0.55
+
+        # Strong contradiction reversal: if rejection and weak structure are both
+        # stacked against the trade direction, MARKET should be practically ruled out.
+        # These setups often reverse immediately after entry, so the planner should
+        # prefer patience over chasing the bar.
+        if conflict_pressure > 0.60 and location_adj < 0.35:
+            score *= 0.30
 
         # Tier-A: momentum is clear — don't risk missing the move by waiting.
         # Reduce the bonus for TRENDING bars when retracement is still strongly present.
@@ -880,6 +985,10 @@ class ExecutionPlanner:
         #          acceptance                  ≈ 0.08 (price is accepting the level)
         #          unclear_structure           ≈ 0.05 (need confirmation bonus)
         #          already_running             = -0.08 (penalise late entry, unchanged)
+        conflict_pressure = self._context_conflict_pressure(
+            trade, df, i, direction, r_prob, c_prob
+        )
+
         score = (0.18 * deep_squeeze
                  + 0.15 * squeeze_persist      # sustained compression gets bonus
                  + 0.17 * directional_body
@@ -889,6 +998,22 @@ class ExecutionPlanner:
                  + 0.08 * acceptance
                  + 0.05 * unclear_structure
                  - 0.08 * already_running)
+
+        if conflict_pressure > 0.0:
+            score *= (1.0 - 0.70 * conflict_pressure)
+
+        # General rule: contradictory context plus poor structural location is
+        # not a good candidate for breakout confirmation. STOP waits for another
+        # confirmation step that the market often fails to provide cleanly.
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+        if conflict_pressure > 0.45 and location_adj < 0.45:
+            score *= 0.45
+
+        # Strong contradiction reversal: STOP should be pushed down aggressively
+        # whenever the current direction is already being rejected and the structure
+        # is weak. These are not clean breakout setups; they are traps that reverse.
+        if conflict_pressure > 0.60 and location_adj < 0.35:
+            score *= 0.20
 
         # ── ITER_08: Contradictory rejection penalty ──────────────────────────
         # When the rejection_label explicitly signals the opposite direction from

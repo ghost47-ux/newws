@@ -169,3 +169,17 @@ Edit:       tighten MARKET gate, increase LIMIT boost, and tighten STOP gating f
 In-sample:  n=447  WR=35.79%  Exp=10.8444  MaxDD=-348.0787
 Decision:   KEPT
 
+------------------------------------------------------------
+ITERATION: ITER_20_PROBE
+Hypothesis: 
+Edit:       
+In-sample:  n=439  WR=35.08%  Exp=10.0606  MaxDD=-346.7037
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_20_CONTRADICTION
+Hypothesis: 
+Edit:       
+In-sample:  n=435  WR=34.71%  Exp=9.8826  MaxDD=-378.115
+Decision:   KEPT
+

@@ -365,9 +365,19 @@ class DynamicOpportunityScorer:
         #     read it as SHORT (the market swept stops to fill institutional short orders)
         sw_reclaim = liq.get("sweep_reclaim", False)
         sw_type    = liq.get("sweep_type", "NONE")
+        weak_structure_context = (
+            "WEAK" in str(stru.get("struct_label", "")).upper() or
+            "MIXED" in str(stru.get("struct_label", "")).upper() or
+            str_l < 0.32 or str_s < 0.32
+        )
         if sw_reclaim:
             if liq_l >= liq_s:   # bullish sweep+reclaim (SSL swept — sell-side liquidity)
-                if htf >= 0.42:
+                if weak_structure_context:
+                    # A sweep+reclaim into weak structure is often a trap rather than a clean
+                    # continuation. Dampen the sweep bias and let the other side compete.
+                    score_long  = float(np.clip(score_long  * 0.82, 0.0, 1.0))
+                    score_short = float(np.clip(score_short * 1.10, 0.0, 1.0))
+                elif htf >= 0.42:
                     # HTF neutral/bullish: SSL sweep = genuine demand; price will continue UP
                     score_long  = float(np.clip(score_long  * 1.20, 0.0, 1.0))
                     score_short = float(np.clip(score_short * 0.85, 0.0, 1.0))
@@ -378,13 +388,18 @@ class DynamicOpportunityScorer:
                     score_short = float(np.clip(score_short * 1.15, 0.0, 1.0))
                     score_long  = float(np.clip(score_long  * 0.72, 0.0, 1.0))
             else:                # bearish sweep+reclaim (BSL swept — buy-side liquidity)
-                if htf <= 0.58:
+                if weak_structure_context:
+                    score_short = float(np.clip(score_short * 0.82, 0.0, 1.0))
+                    score_long  = float(np.clip(score_long  * 1.10, 0.0, 1.0))
+                elif htf <= 0.58:
                     # HTF neutral/bearish: BSL sweep = genuine supply; price will continue DOWN
                     score_short = float(np.clip(score_short * 1.20, 0.0, 1.0))
                     score_long  = float(np.clip(score_long  * 0.85, 0.0, 1.0))
                 else:
-                    # Bullish HTF + BSL sweep = continuation trap
-                    # Market swept buy-side stops to fill long orders; continuation is UP
+                    # Bullish HTF + BSL sweep = continuation trap.
+                    # When the sweep happened into weak structure and the market is already
+                    # rejecting the current direction, do not keep forcing LONG just because
+                    # the sweep is bullish on the HTF. The safer read is to fade the trap.
                     score_long  = float(np.clip(score_long  * 1.15, 0.0, 1.0))
                     score_short = float(np.clip(score_short * 0.72, 0.0, 1.0))
 
@@ -428,31 +443,36 @@ class DynamicOpportunityScorer:
         # selection decisively. This implements the user's requirement to
         # correct wrong-direction failures by changing the decision logic.
         rej_lbl = beh.get("rejection_label", "")
-        # LONG chosen but clear bearish evidence → flip toward SHORT
-        # (fixed HTF polarity checks: low htf -> bearish, high htf -> bullish)
+        # Strong contradiction flip: when the opportunity is being scored in the
+        # opposite direction to the evidence coming from rejection, HTF context,
+        # and weak structure, the scorer should prefer the opposing side rather
+        # than accumulating a few small bonuses and still selecting the wrong
+        # direction. This directly addresses the wrong-direction losses in the
+        # current micro batch.
+        has_strong_rejection = (
+            "BEARISH_REJECTION" in rej_lbl or "STRONG_BEARISH_REJECTION" in rej_lbl
+        ) or (
+            "BULLISH_REJECTION" in rej_lbl or "STRONG_BULLISH_REJECTION" in rej_lbl
+        )
+
         if score_long > score_short:
             if ("BEARISH_REJECTION" in rej_lbl or "STRONG_BEARISH_REJECTION" in rej_lbl) and htf < 0.38:
-                # stronger flip for high-impact sub_classifiers
-                if self.sub_classifier in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
-                    score_short = float(np.clip(score_short * 1.60, 0.0, 1.0))
-                    score_long  = float(np.clip(score_long  * 0.55, 0.0, 1.0))
-                else:
-                    score_short = float(np.clip(score_short * 1.45, 0.0, 1.0))
-                    score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
-            # additional flip: sweep reclaim interpreted as continuation when HTF contradicts
-            if liq.get("sweep_reclaim", False) and htf < 0.40 and liq.get("sweep_type","") and "SSL" in liq.get("sweep_type",""):
+                score_short = float(np.clip(score_short * 1.70, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.50, 0.0, 1.0))
+            elif has_strong_rejection and str_l < 0.32 and htf < 0.42:
+                score_short = float(np.clip(score_short * 1.35, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.72, 0.0, 1.0))
+            if liq.get("sweep_reclaim", False) and htf < 0.40 and liq.get("sweep_type", "") and "SSL" in liq.get("sweep_type", ""):
                 score_short = float(np.clip(score_short * 1.30, 0.0, 1.0))
                 score_long  = float(np.clip(score_long  * 0.72, 0.0, 1.0))
         else:
-            # SHORT chosen but clear bullish evidence → flip toward LONG
             if ("BULLISH_REJECTION" in rej_lbl or "STRONG_BULLISH_REJECTION" in rej_lbl) and htf > 0.62:
-                if self.sub_classifier in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
-                    score_long  = float(np.clip(score_long  * 1.60, 0.0, 1.0))
-                    score_short = float(np.clip(score_short * 0.55, 0.0, 1.0))
-                else:
-                    score_long  = float(np.clip(score_long  * 1.45, 0.0, 1.0))
-                    score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
-            if liq.get("sweep_reclaim", False) and htf > 0.60 and liq.get("sweep_type","") and "BSL" in liq.get("sweep_type",""):
+                score_long  = float(np.clip(score_long  * 1.70, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.50, 0.0, 1.0))
+            elif has_strong_rejection and str_s < 0.32 and htf > 0.58:
+                score_long  = float(np.clip(score_long  * 1.35, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.72, 0.0, 1.0))
+            if liq.get("sweep_reclaim", False) and htf > 0.60 and liq.get("sweep_type", "") and "BSL" in liq.get("sweep_type", ""):
                 score_long  = float(np.clip(score_long  * 1.30, 0.0, 1.0))
                 score_short = float(np.clip(score_short * 0.72, 0.0, 1.0))
 
