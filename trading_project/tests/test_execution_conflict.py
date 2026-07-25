@@ -175,8 +175,10 @@ class ExecutionConflictTest(unittest.TestCase):
             "struct_label": "UPTREND_HH_HL",
         }
 
-        limit_score = self.planner._score_limit(trade, self.df, 0, 1.0, 0.64, 0.40)
-        market_score = self.planner._score_market(trade, self.df, 0, 1.0, 0.64, 0.40)
+        # Clear acceptance only warrants a market entry when immediate
+        # continuation also beats the expected pullback.
+        limit_score = self.planner._score_limit(trade, self.df, 0, 1.0, 0.50, 0.74)
+        market_score = self.planner._score_market(trade, self.df, 0, 1.0, 0.50, 0.74)
 
         self.assertGreater(market_score, limit_score)
 

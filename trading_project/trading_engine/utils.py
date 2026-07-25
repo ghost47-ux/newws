@@ -63,14 +63,40 @@ def rolling_lr_slope_pct(close: pd.Series, window: int, min_p: Optional[int] = N
     if min_p is None:
         min_p = max(3, window // 2)
 
-    def _slope_pct(y: np.ndarray) -> float:
-        if len(y) < 3 or abs(y[-1]) < 1e-10:
-            return 0.0
-        x = np.arange(len(y), dtype=float)
-        m = np.polyfit(x, y, 1)[0]
-        return float(m / abs(y[-1]) * 100.0)
+    # The x-axis is fixed for every full window, so a regression slope has the
+    # closed form dot(x - mean(x), y) / dot(x - mean(x), x - mean(x)).  Calling
+    # np.polyfit from rolling.apply once per candle was the dominant preparation
+    # cost (and is repeated on the 5m, 15m, and 4h frames).  This vectorised
+    # convolution is mathematically identical for full windows and keeps the
+    # short warm-up section explicit.
+    values = close.astype(float).to_numpy(copy=False)
+    n = len(values)
+    result = np.zeros(n, dtype=float)
+    if n == 0:
+        return pd.Series(result, index=close.index, dtype=float)
 
-    return close.rolling(window, min_periods=min_p).apply(_slope_pct, raw=True).fillna(0.0)
+    first_full = min(window, n)
+    for end in range(min_p, first_full):
+        y = values[:end]
+        if np.isfinite(y).all() and abs(y[-1]) >= 1e-10:
+            x = np.arange(end, dtype=float)
+            centered_x = x - x.mean()
+            denominator = float(np.dot(centered_x, centered_x))
+            if denominator > 0.0:
+                result[end - 1] = float(np.dot(centered_x, y) / denominator / abs(y[-1]) * 100.0)
+
+    if n >= window:
+        x = np.arange(window, dtype=float)
+        centered_x = x - x.mean()
+        denominator = float(np.dot(centered_x, centered_x))
+        numerators = np.convolve(values, centered_x[::-1], mode="valid")
+        endpoints = values[window - 1:]
+        valid = np.isfinite(numerators) & np.isfinite(endpoints) & (np.abs(endpoints) >= 1e-10)
+        full_slopes = np.zeros_like(endpoints, dtype=float)
+        full_slopes[valid] = numerators[valid] / denominator / np.abs(endpoints[valid]) * 100.0
+        result[window - 1:] = full_slopes
+
+    return pd.Series(result, index=close.index, dtype=float)
 
 
 # ─── BOLLINGER BAND WIDTH ─────────────────────────────────────────────────────

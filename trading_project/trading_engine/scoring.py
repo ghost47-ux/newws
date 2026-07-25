@@ -450,6 +450,32 @@ class DynamicOpportunityScorer:
         price_pos_50 = float(g("price_pos_50", 0.5))
         price_pos_20 = float(g("price_pos_20", 0.5))
 
+        # A directional rejection candle is not, by itself, confirmation.  At a
+        # premium/discount extreme, a rejection with poor follow-through and weak
+        # structure is more often the terminal side of a failed auction than the
+        # start of a continuation.  Read it as a trap and score the other side;
+        # this changes direction rather than suppressing the opportunity.
+        failed_bullish_acceptance = (
+            score_long >= score_short
+            and (price_pos_50 > 0.72 or price_pos_20 > 0.85)
+            and rej_l > 0.70
+            and acc_l < 0.45
+            and weak_structure_context
+        )
+        failed_bearish_acceptance = (
+            score_short >= score_long
+            and (price_pos_50 < 0.28 or price_pos_20 < 0.15)
+            and rej_s > 0.70
+            and acc_s < 0.45
+            and weak_structure_context
+        )
+        if failed_bullish_acceptance:
+            score_short = float(np.clip(score_short * 2.50, 0.0, 1.0))
+            score_long = float(np.clip(score_long * 0.35, 0.0, 1.0))
+        elif failed_bearish_acceptance:
+            score_long = float(np.clip(score_long * 2.50, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.35, 0.0, 1.0))
+
         # Premium/discount fade: if the market is trading at an extreme of the
         # recent range and the current bar has strong directional energy but weak
         # structure, treat it as a likely exhaustion/rejection at the boundary
@@ -548,6 +574,62 @@ class DynamicOpportunityScorer:
             if liq.get("sweep_reclaim", False) and htf > 0.60 and liq.get("sweep_type", "") and "BSL" in liq.get("sweep_type", ""):
                 score_long  = float(np.clip(score_long  * 1.30, 0.0, 1.0))
                 score_short = float(np.clip(score_short * 0.72, 0.0, 1.0))
+
+        # Do not let a later generic HTF/rejection rule undo the completed-auction
+        # interpretation above.  That would turn the same evidence into two
+        # opposing decisions in one pass.
+        if failed_bullish_acceptance:
+            score_short = max(score_short, min(1.0, score_long * 1.10))
+        elif failed_bearish_acceptance:
+            score_long = max(score_long, min(1.0, score_short * 1.10))
+
+        # Resolve a different conflict in favour of the *current* auction.  A
+        # strong rejection that is backed by the matching liquidity response and
+        # better acceptance is evidence of a reversal in progress.  On weak or
+        # mixed structure, the opposing structural score describes the move that
+        # just ended; it must not overrule this live reversal evidence.  This is
+        # deliberately symmetric and does not remove the opportunity.
+        bullish_reversal_confirmed = (
+            rej_l >= 0.82
+            and liq_l >= 0.75
+            and acc_l >= acc_s + 0.08
+            and mom_s <= 0.55
+            and weak_structure_context
+        )
+        bearish_reversal_confirmed = (
+            rej_s >= 0.82
+            and liq_s >= 0.75
+            and acc_s >= acc_l + 0.08
+            and mom_l <= 0.55
+            and weak_structure_context
+        )
+        if bullish_reversal_confirmed:
+            score_long = max(score_long, min(1.0, score_short * 1.12))
+        elif bearish_reversal_confirmed:
+            score_short = max(score_short, min(1.0, score_long * 1.12))
+
+        # Acceptance is the market's proof that a rejection held.  When the
+        # opposite side has both acceptance and momentum, while the proposed
+        # side has only a rejection wick, treat the wick as a failed reclaim.
+        # This lets an active reversal override an older HH/HL or LL/LH label.
+        bearish_acceptance_reversal = (
+            score_long >= score_short
+            and rej_l >= 0.65
+            and acc_s >= 0.50
+            and acc_s >= acc_l + 0.25
+            and mom_s >= 0.52
+        )
+        bullish_acceptance_reversal = (
+            score_short >= score_long
+            and rej_s >= 0.65
+            and acc_l >= 0.50
+            and acc_l >= acc_s + 0.25
+            and mom_l >= 0.52
+        )
+        if bearish_acceptance_reversal:
+            score_short = max(score_short, min(1.0, score_long * 1.12))
+        elif bullish_acceptance_reversal:
+            score_long = max(score_long, min(1.0, score_short * 1.12))
 
         detail = dict(
             rejection_long=rej_l,  rejection_short=rej_s,

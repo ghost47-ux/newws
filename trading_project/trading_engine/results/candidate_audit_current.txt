@@ -1,0 +1,639 @@
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-07-01 → 2025-03-31
+============================================================
+Primary TF: 17738 bars  [2024-07-01 09:00:00+00:00 → 2025-03-31 23:45:00+00:00]
+HTF:        4335 bars  [2024-07-01 00:00:00+00:00 → 2025-03-31 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+
+2024-07-02 selected=LONG LIMIT SL
+  LONG  bar=128   score=1.000 LIMIT  SL               mfe=2.62 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=95    score=0.963 MARKET TP               mfe=43.70 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=88    score=0.825 MARKET SL               mfe=12.53 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=94    score=0.812 MARKET SL               mfe=12.89 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=91    score=0.800 MARKET SL               mfe=12.44 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=112   score=0.668 LIMIT  TP               mfe=12.56 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=98    score=0.632 LIMIT  SL               mfe=13.60 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=132   score=0.630 LIMIT  SL               mfe=11.89 DOWNTREND_LH_LL | NEUTRAL
+
+2024-07-04 selected=SHORT LIMIT SL
+  SHORT bar=279   score=0.703 MARKET SL               mfe=8.05 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=282   score=0.686 LIMIT  SL               mfe=7.92 DOWNTREND_LH_LL | NEUTRAL
+  SHORT bar=325   score=0.631 STOP   UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=248   score=0.584 LIMIT  TP               mfe=116.27 BOS_BULLISH | NEUTRAL
+  SHORT bar=288   score=0.575 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=256   score=0.564 MARKET SL               mfe=5.32 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=289   score=0.538 STOP   SL               mfe=8.02 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=328   score=0.526 STOP   UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+
+2024-07-05 selected=LONG LIMIT SL
+  LONG  bar=394   score=0.616 LIMIT  SL               mfe=10.08 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=362   score=0.611 LIMIT  MISSED_OPPORTUNITY mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=403   score=0.600 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=368   score=0.594 LIMIT  SL               mfe=18.64 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=360   score=0.593 MARKET TP               mfe=8.24 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=364   score=0.590 LIMIT  SL               mfe=19.04 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=358   score=0.586 LIMIT  SL               mfe=19.75 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=363   score=0.584 LIMIT  MISSED_OPPORTUNITY mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-06 selected=SHORT MARKET SL
+  SHORT bar=424   score=0.593 MARKET SL               mfe=1.86 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=426   score=0.585 MARKET SL               mfe=0.63 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=423   score=0.539 LIMIT  TP               mfe=118.67 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=425   score=0.437 STOP   TP               mfe=30.56 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=428   score=0.429 STOP   TP               mfe=32.64 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=433   score=0.427 STOP   SL               mfe=0.26 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=440   score=0.426 MARKET TP               mfe=5.80 BOS_BULLISH | NEUTRAL
+  SHORT bar=437   score=0.418 STOP   TP               mfe=5.39 BOS_BULLISH | NEUTRAL
+
+2024-07-09 selected=LONG MARKET SL
+  LONG  bar=536   score=1.000 MARKET SL               mfe=12.03 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=568   score=1.000 MARKET SL               mfe=9.49 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=538   score=0.800 MARKET SL               mfe=9.56 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=580   score=0.675 STOP   SL               mfe=10.55 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=567   score=0.668 MARKET SL               mfe=9.52 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=559   score=0.647 MARKET SL               mfe=14.34 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=594   score=0.644 STOP   UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=558   score=0.640 MARKET SL               mfe=14.68 UPTREND_HH_HL | NEUTRAL
+
+2024-07-12 selected=SHORT LIMIT SL
+  SHORT bar=826   score=0.553 MARKET SL               mfe=20.77 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=822   score=0.546 MARKET SL               mfe=19.86 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=834   score=0.538 STOP   SL               mfe=16.37 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=816   score=0.535 MARKET SL               mfe=21.31 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=833   score=0.522 MARKET SL               mfe=18.14 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=811   score=0.495 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=875   score=0.494 STOP   UNFILLED         mfe=0.00 DOWNTREND_LH_LL | BEARISH_ACCEPTANCE
+  SHORT bar=825   score=0.483 MARKET SL               mfe=20.51 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-13 selected=LONG MARKET SL
+  LONG  bar=890   score=0.949 MARKET SL               mfe=67.56 BOS_BULLISH | NEUTRAL
+  SHORT bar=904   score=0.870 MARKET SL               mfe=10.52 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=881   score=0.660 MARKET SL               mfe=0.85 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=898   score=0.626 MARKET SL               mfe=12.93 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=879   score=0.590 MARKET SL               mfe=1.10 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=888   score=0.588 MARKET SL               mfe=66.95 BOS_BULLISH | BULLISH_ACCEPTANCE
+  SHORT bar=884   score=0.548 MARKET SL               mfe=0.23 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=901   score=0.503 STOP   TP               mfe=64.31 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-07-17 selected=SHORT MARKET SL
+  LONG  bar=1083  score=0.663 LIMIT  SL               mfe=20.23 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=1062  score=0.611 MARKET SL               mfe=0.22 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1150  score=0.609 MARKET SL               mfe=4.59 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=1103  score=0.563 MARKET SL               mfe=0.08 BOS_BULLISH | NEUTRAL
+  SHORT bar=1077  score=0.550 MARKET SL               mfe=2.15 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1097  score=0.545 MARKET SL               mfe=2.08 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=1105  score=0.545 LIMIT  SL               mfe=-8.47 BOS_BULLISH | BULLISH_ACCEPTANCE
+  SHORT bar=1102  score=0.536 MARKET SL               mfe=-0.10 BOS_BULLISH | NEUTRAL
+
+2024-07-19 selected=SHORT STOP SL
+  SHORT bar=1310  score=0.638 LIMIT  SL               mfe=67.29 BOS_BEARISH | BEARISH_ACCEPTANCE
+  SHORT bar=1247  score=0.554 LIMIT  TP               mfe=42.19 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=1252  score=0.540 STOP   TP               mfe=36.32 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=1306  score=0.516 LIMIT  UNFILLED         mfe=0.00 BOS_BEARISH | BEARISH_ACCEPTANCE
+  SHORT bar=1319  score=0.498 STOP   SL               mfe=61.73 DOWNTREND_LH_LL | BEARISH_ACCEPTANCE
+  SHORT bar=1297  score=0.481 LIMIT  UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+  SHORT bar=1251  score=0.472 STOP   TP               mfe=34.39 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1287  score=0.471 LIMIT  UNFILLED         mfe=0.00 BOS_BEARISH | NEUTRAL
+
+2024-07-20 selected=LONG STOP SL
+  LONG  bar=1352  score=0.582 STOP   SL               mfe=11.95 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1360  score=0.567 STOP   SL               mfe=12.02 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=1344  score=0.559 MARKET SL               mfe=7.45 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1339  score=0.558 STOP   SL               mfe=9.25 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1362  score=0.555 STOP   SL               mfe=12.37 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1355  score=0.536 STOP   SL               mfe=12.15 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1358  score=0.506 STOP   SL               mfe=12.42 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1346  score=0.497 STOP   SL               mfe=5.84 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-22 selected=LONG MARKET SL
+  LONG  bar=1392  score=0.671 MARKET SL               mfe=2.81 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1415  score=0.659 LIMIT  UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1410  score=0.647 MARKET SL               mfe=6.18 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1414  score=0.646 LIMIT  UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1402  score=0.637 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1393  score=0.634 LIMIT  SL               mfe=4.55 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1384  score=0.622 LIMIT  SL               mfe=3.12 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1405  score=0.620 MARKET SL               mfe=5.85 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-23 selected=LONG STOP SL
+  SHORT bar=1486  score=0.680 STOP   SL               mfe=6.85 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=1442  score=0.638 STOP   TP               mfe=31.86 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1432  score=0.600 MARKET SL               mfe=0.23 BOS_BEARISH | NEUTRAL
+  LONG  bar=1454  score=0.591 STOP   SL               mfe=32.30 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1520  score=0.589 STOP   UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1521  score=0.583 STOP   SL               mfe=28.86 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=1444  score=0.571 MARKET TP               mfe=32.93 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1464  score=0.570 STOP   TP               mfe=35.95 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-24 selected=SHORT LIMIT SL
+  SHORT bar=1568  score=0.673 LIMIT  SL               mfe=-2.09 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1579  score=0.649 MARKET SL               mfe=1.41 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1563  score=0.610 LIMIT  SL               mfe=-0.16 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=1552  score=0.600 MARKET SL               mfe=3.70 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=1610  score=0.578 MARKET SL               mfe=3.88 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=1580  score=0.576 LIMIT  SL               mfe=2.21 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=1608  score=0.575 MARKET SL               mfe=0.48 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=1559  score=0.550 MARKET SL               mfe=4.53 WEAK_STRUCTURE | NEUTRAL
+
+2024-07-29 selected=LONG LIMIT SL
+  LONG  bar=1876  score=0.959 MARKET SL               mfe=0.83 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1843  score=0.684 LIMIT  SL               mfe=1.25 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=1829  score=0.661 LIMIT  TP               mfe=84.26 BOS_BULLISH | NEUTRAL
+  LONG  bar=1842  score=0.658 LIMIT  SL               mfe=1.26 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1871  score=0.638 LIMIT  SL               mfe=4.47 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=1849  score=0.622 LIMIT  SL               mfe=4.04 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1830  score=0.618 LIMIT  TP               mfe=84.84 BOS_BULLISH | BEARISH_ACCEPTANCE
+  LONG  bar=1852  score=0.614 LIMIT  SL               mfe=3.49 MIXED_STRUCTURE | NEUTRAL
+
+2024-07-31 selected=LONG LIMIT SL
+  SHORT bar=2069  score=0.967 MARKET SL               mfe=2.52 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=1984  score=0.720 MARKET SL               mfe=9.75 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2032  score=0.691 LIMIT  SL               mfe=61.43 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=2031  score=0.674 LIMIT  SL               mfe=61.89 BOS_BULLISH | BULLISH_ACCEPTANCE
+  SHORT bar=2028  score=0.673 LIMIT  SL               mfe=-5.69 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2068  score=0.672 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=1997  score=0.650 MARKET TP               mfe=71.89 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=1986  score=0.629 MARKET SL               mfe=1.23 WEAK_STRUCTURE | NEUTRAL
+
+2024-08-01 selected=SHORT STOP SL
+  SHORT bar=2076  score=0.599 MARKET SL               mfe=3.24 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2077  score=0.579 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2078  score=0.568 MARKET SL               mfe=1.58 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=2075  score=0.560 MARKET SL               mfe=3.87 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=2137  score=0.559 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2164  score=0.551 MARKET SL               mfe=5.12 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2140  score=0.531 STOP   SL               mfe=11.51 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2079  score=0.515 STOP   UNFILLED         mfe=0.00 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-08-02 selected=LONG MARKET SL
+  LONG  bar=2213  score=0.635 LIMIT  SL               mfe=24.65 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=2199  score=0.623 LIMIT  SL               mfe=34.87 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=2201  score=0.606 LIMIT  SL               mfe=32.93 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=2255  score=0.601 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=2191  score=0.598 MARKET SL               mfe=34.83 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=2233  score=0.595 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=2209  score=0.584 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=2197  score=0.579 LIMIT  SL               mfe=34.97 MIXED_STRUCTURE | NEUTRAL
+
+2024-08-03 selected=SHORT STOP SL
+  SHORT bar=2264  score=0.568 STOP   SL               mfe=52.43 BOS_BEARISH | BEARISH_ACCEPTANCE
+  LONG  bar=2277  score=0.531 STOP   SL               mfe=27.28 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2278  score=0.528 STOP   SL               mfe=28.25 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=2281  score=0.526 STOP   SL               mfe=19.18 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2258  score=0.503 LIMIT  SL               mfe=-2.44 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=2271  score=0.501 STOP   SL               mfe=27.42 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2283  score=0.464 STOP   SL               mfe=19.82 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2265  score=0.457 STOP   SL               mfe=1.29 BOS_BEARISH | BULLISH_ACCEPTANCE
+
+2024-08-05 selected=LONG LIMIT SL
+  LONG  bar=2345  score=0.950 MARKET TP               mfe=54.28 BOS_BEARISH | NEUTRAL
+  LONG  bar=2342  score=0.872 MARKET SL               mfe=0.15 BOS_BEARISH | NEUTRAL
+  LONG  bar=2329  score=0.715 MARKET SL               mfe=3.75 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2300  score=0.662 LIMIT  SL               mfe=24.50 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=2289  score=0.653 LIMIT  SL               mfe=19.28 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2304  score=0.651 LIMIT  SL               mfe=11.50 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=2293  score=0.647 LIMIT  SL               mfe=19.45 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2319  score=0.633 LIMIT  SL               mfe=69.91 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-08-09 selected=SHORT MARKET SL
+  LONG  bar=2643  score=0.850 LIMIT  TP               mfe=106.16 BOS_BULLISH | NEUTRAL
+  SHORT bar=2670  score=0.740 MARKET SL               mfe=8.32 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=2665  score=0.702 MARKET SL               mfe=3.71 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2664  score=0.657 LIMIT  TP               mfe=73.32 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=2655  score=0.621 LIMIT  TP               mfe=102.93 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=2714  score=0.614 MARKET SL               mfe=8.08 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=2657  score=0.597 LIMIT  SL               mfe=3.02 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=2692  score=0.545 STOP   UNFILLED         mfe=0.00 DOWNTREND_LH_LL | NEUTRAL
+
+2024-08-13 selected=SHORT LIMIT SL
+  SHORT bar=2816  score=0.616 MARKET SL               mfe=0.27 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=2895  score=0.603 MARKET SL               mfe=10.41 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=2891  score=0.577 STOP   UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=2815  score=0.572 MARKET SL               mfe=2.61 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=2894  score=0.568 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=2870  score=0.547 STOP   SL               mfe=5.20 DOWNTREND_LH_LL | BEARISH_ACCEPTANCE
+  SHORT bar=2877  score=0.523 LIMIT  SL               mfe=8.34 DOWNTREND_LH_LL | NEUTRAL
+  SHORT bar=2893  score=0.520 MARKET SL               mfe=10.41 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+
+2024-08-15 selected=LONG MARKET SL
+  LONG  bar=3038  score=0.717 MARKET SL               mfe=18.14 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=3040  score=0.688 LIMIT  SL               mfe=19.07 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=3032  score=0.670 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=3073  score=0.648 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=3055  score=0.636 LIMIT  SL               mfe=14.30 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=3063  score=0.625 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=3019  score=0.624 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3027  score=0.621 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+
+2024-08-17 selected=SHORT STOP SL
+  SHORT bar=3195  score=0.553 STOP   SL               mfe=3.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3205  score=0.435 LIMIT  SL               mfe=-0.54 BOS_BULLISH | NEUTRAL
+  SHORT bar=3190  score=0.410 STOP   SL               mfe=6.19 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3197  score=0.409 MARKET SL               mfe=1.56 BOS_BULLISH | NEUTRAL
+  SHORT bar=3192  score=0.408 STOP   SL               mfe=8.74 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3189  score=0.384 STOP   SL               mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3204  score=0.383 STOP   TP               mfe=171.31 BOS_BULLISH | NEUTRAL
+  SHORT bar=3194  score=0.378 STOP   SL               mfe=2.89 WEAK_STRUCTURE | NEUTRAL
+
+2024-08-19 selected=SHORT MARKET SL
+  SHORT bar=3248  score=0.655 MARKET SL               mfe=18.68 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=3226  score=0.646 MARKET SL               mfe=16.73 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=3206  score=0.627 LIMIT  SL               mfe=28.36 UNDEFINED | NEUTRAL
+  LONG  bar=3268  score=0.593 MARKET TP               mfe=15.14 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3265  score=0.591 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3221  score=0.558 MARKET SL               mfe=12.40 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=3214  score=0.555 STOP   SL               mfe=19.83 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=3263  score=0.528 STOP   UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-08-20 selected=SHORT MARKET SL
+  SHORT bar=3312  score=0.952 MARKET SL               mfe=7.62 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3305  score=0.717 MARKET SL               mfe=27.97 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3330  score=0.710 MARKET TP               mfe=6.93 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3310  score=0.705 MARKET SL               mfe=5.52 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3303  score=0.702 LIMIT  SL               mfe=3.67 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=3318  score=0.697 STOP   SL               mfe=31.58 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=3307  score=0.678 LIMIT  SL               mfe=3.93 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3354  score=0.651 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | NEUTRAL
+
+2024-08-21 selected=LONG STOP SL
+  LONG  bar=3426  score=0.699 STOP   SL               mfe=-2.59 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=3452  score=0.679 MARKET SL               mfe=28.01 BOS_BEARISH | BEARISH_ACCEPTANCE
+  LONG  bar=3376  score=0.622 STOP   SL               mfe=5.84 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3429  score=0.611 STOP   SL               mfe=-0.06 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3425  score=0.593 LIMIT  SL               mfe=-1.67 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=3434  score=0.593 STOP   SL               mfe=0.92 BOS_BEARISH | NEUTRAL
+  LONG  bar=3403  score=0.592 LIMIT  SL               mfe=6.30 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=3392  score=0.588 STOP   SL               mfe=4.30 MIXED_STRUCTURE | NEUTRAL
+
+2024-08-22 selected=SHORT LIMIT SL
+  SHORT bar=3475  score=1.000 MARKET TP               mfe=28.55 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=3498  score=0.767 LIMIT  SL               mfe=37.29 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3497  score=0.713 LIMIT  TP               mfe=37.86 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  SHORT bar=3535  score=0.640 STOP   UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3480  score=0.617 STOP   TP               mfe=26.12 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3519  score=0.588 LIMIT  SL               mfe=4.82 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3478  score=0.580 LIMIT  TP               mfe=30.71 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3461  score=0.570 MARKET TP               mfe=37.63 DOWNTREND_LH_LL | NEUTRAL
+
+2024-08-24 selected=SHORT MARKET SL
+  SHORT bar=3655  score=0.551 MARKET SL               mfe=3.27 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=3648  score=0.520 MARKET SL               mfe=0.11 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=3643  score=0.465 STOP   SL               mfe=10.79 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=3640  score=0.455 STOP   SL               mfe=0.93 BOS_BULLISH | NEUTRAL
+  SHORT bar=3664  score=0.425 STOP   SL               mfe=1.39 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=3644  score=0.415 STOP   SL               mfe=11.22 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=3641  score=0.388 LIMIT  SL               mfe=10.92 BOS_BULLISH | NEUTRAL
+  SHORT bar=3659  score=0.365 MARKET SL               mfe=2.92 WEAK_STRUCTURE | NEUTRAL
+
+2024-08-26 selected=SHORT STOP SL
+  SHORT bar=3715  score=0.483 MARKET SL               mfe=4.42 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3676  score=0.478 STOP   SL               mfe=5.83 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3722  score=0.477 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=3705  score=0.465 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | BULLISH_ACCEPTANCE
+  SHORT bar=3678  score=0.456 STOP   SL               mfe=4.04 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3723  score=0.455 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=3689  score=0.433 STOP   SL               mfe=0.34 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=3721  score=0.433 STOP   UNFILLED         mfe=0.00 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+
+2024-08-27 selected=SHORT LIMIT SL
+  SHORT bar=3773  score=0.764 LIMIT  SL               mfe=13.73 BOS_BEARISH | BEARISH_ACCEPTANCE
+  LONG  bar=3749  score=0.607 MARKET SL               mfe=4.06 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3793  score=0.606 LIMIT  SL               mfe=-0.95 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=3748  score=0.598 MARKET SL               mfe=4.22 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3745  score=0.585 MARKET SL               mfe=2.86 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=3732  score=0.583 LIMIT  SL               mfe=1.51 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=3792  score=0.576 LIMIT  SL               mfe=0.40 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=3771  score=0.570 LIMIT  SL               mfe=-0.38 MIXED_STRUCTURE | NEUTRAL
+
+2024-08-29 selected=LONG LIMIT SL
+  LONG  bar=3986  score=0.673 LIMIT  SL               mfe=12.09 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=3971  score=0.646 STOP   SL               mfe=11.33 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=3954  score=0.623 LIMIT  SL               mfe=16.79 BOS_BULLISH | NEUTRAL
+  LONG  bar=3953  score=0.623 STOP   SL               mfe=15.52 BOS_BULLISH | NEUTRAL
+  LONG  bar=3962  score=0.614 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4001  score=0.607 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=3990  score=0.605 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | NEUTRAL
+  LONG  bar=3959  score=0.600 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+
+2024-08-31 selected=LONG MARKET SL
+  LONG  bar=4110  score=0.677 MARKET SL               mfe=0.97 BOS_BEARISH | NEUTRAL
+  LONG  bar=4109  score=0.646 MARKET SL               mfe=1.70 BOS_BEARISH | NEUTRAL
+  LONG  bar=4102  score=0.523 STOP   TP               mfe=7.44 BOS_BEARISH | NEUTRAL
+  LONG  bar=4104  score=0.504 STOP   SL               mfe=-0.45 BOS_BEARISH | NEUTRAL
+  LONG  bar=4103  score=0.483 STOP   SL               mfe=-0.60 BOS_BEARISH | BEARISH_ACCEPTANCE
+  LONG  bar=4106  score=0.479 STOP   SL               mfe=0.01 BOS_BEARISH | BULLISH_ACCEPTANCE
+  LONG  bar=4120  score=0.474 STOP   SL               mfe=1.74 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=4101  score=0.474 LIMIT  SL               mfe=-8.76 BOS_BEARISH | BEARISH_ACCEPTANCE
+
+2024-09-02 selected=LONG MARKET SL
+  LONG  bar=4128  score=1.000 MARKET SL               mfe=0.75 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4150  score=0.831 MARKET SL               mfe=10.78 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4165  score=0.676 STOP   SL               mfe=8.18 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4162  score=0.654 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4157  score=0.649 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=4140  score=0.649 MARKET SL               mfe=25.56 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=4133  score=0.634 STOP   SL               mfe=1.39 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=4163  score=0.630 LIMIT  SL               mfe=10.67 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-04 selected=LONG LIMIT SL
+  LONG  bar=4312  score=0.653 LIMIT  SL               mfe=4.69 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=4334  score=0.629 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=4286  score=0.609 LIMIT  SL               mfe=7.17 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=4307  score=0.606 LIMIT  SL               mfe=4.39 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=4310  score=0.605 LIMIT  SL               mfe=4.78 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=4301  score=0.592 LIMIT  SL               mfe=4.77 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=4302  score=0.591 LIMIT  SL               mfe=5.16 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4300  score=0.591 LIMIT  SL               mfe=-0.85 MIXED_STRUCTURE | NEUTRAL
+
+2024-09-06 selected=LONG LIMIT SL
+  LONG  bar=4508  score=0.641 LIMIT  SL               mfe=11.62 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=4504  score=0.575 LIMIT  SL               mfe=13.06 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4505  score=0.569 MARKET SL               mfe=0.37 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4521  score=0.567 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=4506  score=0.559 LIMIT  SL               mfe=0.41 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=4493  score=0.479 MARKET SL               mfe=7.72 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=4543  score=0.468 MARKET TP               mfe=11.06 BOS_BULLISH | NEUTRAL
+  SHORT bar=4460  score=0.468 LIMIT  SL               mfe=2.87 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-07 selected=SHORT LIMIT SL
+  SHORT bar=4549  score=0.449 STOP   SL               mfe=17.84 BOS_BEARISH | BEARISH_ACCEPTANCE
+  SHORT bar=4571  score=0.436 STOP   SL               mfe=8.67 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4570  score=0.411 STOP   SL               mfe=7.57 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4553  score=0.406 LIMIT  SL               mfe=23.13 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=4573  score=0.380 LIMIT  TP               mfe=37.98 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4551  score=0.376 LIMIT  SL               mfe=26.01 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=4569  score=0.366 STOP   TP               mfe=26.06 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=4562  score=0.362 MARKET SL               mfe=8.49 BOS_BEARISH | NEUTRAL
+
+2024-09-10 selected=SHORT MARKET SL
+  SHORT bar=4681  score=0.691 MARKET SL               mfe=4.99 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=4686  score=0.644 STOP   TP               mfe=38.02 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=4711  score=0.640 LIMIT  SL               mfe=1.37 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=4657  score=0.638 MARKET TP               mfe=50.06 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=4661  score=0.628 STOP   TP               mfe=58.07 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=4679  score=0.609 LIMIT  TP               mfe=42.68 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=4658  score=0.594 MARKET TP               mfe=55.67 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=4682  score=0.594 STOP   TP               mfe=37.42 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+
+2024-09-14 selected=SHORT MARKET SL
+  SHORT bar=5017  score=0.201 MARKET SL               mfe=2.38 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5021  score=0.182 MARKET SL               mfe=4.71 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=5020  score=0.178 MARKET SL               mfe=6.00 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=5023  score=0.160 LIMIT  SL               mfe=1.14 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=5018  score=0.155 MARKET SL               mfe=0.31 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5011  score=0.153 MARKET SL               mfe=4.52 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5030  score=0.153 MARKET SL               mfe=3.75 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5008  score=0.150 LIMIT  SL               mfe=25.26 BOS_BULLISH | NEUTRAL
+
+2024-09-16 selected=LONG MARKET SL
+  SHORT bar=5051  score=1.000 MARKET SL               mfe=0.18 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5040  score=0.883 MARKET SL               mfe=9.44 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5056  score=0.746 MARKET SL               mfe=0.33 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5054  score=0.734 MARKET SL               mfe=0.36 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5041  score=0.727 MARKET SL               mfe=9.65 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5036  score=0.720 MARKET SL               mfe=11.55 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5037  score=0.718 LIMIT  SL               mfe=0.48 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5094  score=0.694 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-18 selected=SHORT LIMIT SL
+  LONG  bar=5240  score=0.609 LIMIT  SL               mfe=28.43 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5271  score=0.574 MARKET SL               mfe=1.04 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5258  score=0.574 LIMIT  SL               mfe=2.63 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5218  score=0.547 STOP   SL               mfe=2.90 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5247  score=0.544 LIMIT  SL               mfe=1.87 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  SHORT bar=5256  score=0.536 STOP   SL               mfe=1.65 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=5263  score=0.524 STOP   SL               mfe=0.59 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5246  score=0.493 STOP   SL               mfe=4.48 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+
+2024-09-24 selected=LONG LIMIT SL
+  LONG  bar=5651  score=0.767 MARKET TP               mfe=43.45 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5622  score=0.728 LIMIT  SL               mfe=6.89 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=5614  score=0.681 STOP   SL               mfe=2.62 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=5644  score=0.670 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5615  score=0.649 STOP   SL               mfe=0.89 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=5630  score=0.646 STOP   TP               mfe=24.71 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=5607  score=0.643 LIMIT  SL               mfe=3.05 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5631  score=0.629 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-25 selected=LONG MARKET SL
+  LONG  bar=5710  score=1.000 MARKET SL               mfe=28.94 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5732  score=0.998 MARKET SL               mfe=11.98 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5722  score=0.992 MARKET SL               mfe=12.18 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5702  score=0.974 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5657  score=0.903 MARKET SL               mfe=6.11 BOS_BULLISH | NEUTRAL
+  SHORT bar=5692  score=0.892 LIMIT  SL               mfe=3.91 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5687  score=0.721 LIMIT  SL               mfe=3.84 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5659  score=0.683 MARKET SL               mfe=42.39 BOS_BULLISH | NEUTRAL
+
+2024-09-26 selected=LONG LIMIT SL
+  LONG  bar=5815  score=0.836 LIMIT  SL               mfe=18.28 BOS_BULLISH | NEUTRAL
+  SHORT bar=5825  score=0.795 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | NEUTRAL
+  SHORT bar=5806  score=0.723 MARKET SL               mfe=0.73 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=5808  score=0.675 LIMIT  SL               mfe=0.78 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=5816  score=0.638 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | NEUTRAL
+  LONG  bar=5772  score=0.632 LIMIT  TP               mfe=26.10 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5829  score=0.626 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=5813  score=0.618 LIMIT  SL               mfe=18.44 BOS_BULLISH | BULLISH_ACCEPTANCE
+
+2024-09-27 selected=LONG LIMIT SL
+  LONG  bar=5887  score=0.911 LIMIT  SL               mfe=1.69 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=5881  score=0.530 STOP   TP               mfe=30.03 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5925  score=0.524 MARKET TP               mfe=27.39 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=5924  score=0.514 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5880  score=0.512 LIMIT  SL               mfe=1.72 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5926  score=0.511 STOP   UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5882  score=0.508 MARKET TP               mfe=26.67 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5883  score=0.503 STOP   TP               mfe=29.57 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-28 selected=LONG MARKET SL
+  LONG  bar=5939  score=0.813 MARKET SL               mfe=0.57 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5938  score=0.787 MARKET SL               mfe=1.14 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=5952  score=0.541 STOP   SL               mfe=13.43 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5950  score=0.540 STOP   SL               mfe=14.26 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=5954  score=0.531 STOP   SL               mfe=11.59 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=5948  score=0.517 STOP   SL               mfe=16.22 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5953  score=0.506 LIMIT  SL               mfe=10.87 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5944  score=0.503 STOP   TP               mfe=11.26 WEAK_STRUCTURE | NEUTRAL
+
+2024-09-30 selected=SHORT MARKET SL
+  SHORT bar=5974  score=0.603 MARKET SL               mfe=49.68 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5993  score=0.482 MARKET TP               mfe=23.27 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6009  score=0.475 LIMIT  UNFILLED         mfe=0.00 BOS_BEARISH | NEUTRAL
+  SHORT bar=5964  score=0.472 MARKET TP               mfe=32.51 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=5969  score=0.460 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=5968  score=0.457 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=5987  score=0.433 MARKET TP               mfe=27.35 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=5983  score=0.433 LIMIT  SL               mfe=3.51 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+
+2024-10-01 selected=LONG LIMIT SL
+  LONG  bar=6048  score=0.704 MARKET TP               mfe=34.32 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6055  score=0.680 MARKET TP               mfe=32.26 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6051  score=0.675 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6034  score=0.671 MARKET SL               mfe=1.01 DOWNTREND_LH_LL | BULLISH_ACCEPTANCE
+  LONG  bar=6053  score=0.666 MARKET TP               mfe=32.77 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6052  score=0.660 MARKET TP               mfe=32.27 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6063  score=0.653 LIMIT  SL               mfe=34.05 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6056  score=0.648 MARKET TP               mfe=36.58 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+
+2024-10-02 selected=SHORT MARKET SL
+  LONG  bar=6112  score=0.965 MARKET SL               mfe=7.16 BOS_BULLISH | NEUTRAL
+  LONG  bar=6164  score=0.904 MARKET SL               mfe=-0.02 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=6141  score=0.688 STOP   UNFILLED         mfe=0.00 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=6169  score=0.687 MARKET SL               mfe=45.28 BOS_BEARISH | BEARISH_ACCEPTANCE
+  LONG  bar=6140  score=0.666 STOP   UNFILLED         mfe=0.00 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  SHORT bar=6121  score=0.656 MARKET TP               mfe=23.34 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=6166  score=0.651 STOP   SL               mfe=-5.25 DOWNTREND_LH_LL | NEUTRAL
+  SHORT bar=6202  score=0.643 MARKET SL               mfe=0.26 DOWNTREND_LH_LL | NEUTRAL
+
+2024-10-04 selected=LONG LIMIT SL
+  LONG  bar=6333  score=0.693 LIMIT  SL               mfe=11.62 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6348  score=0.666 LIMIT  SL               mfe=2.28 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6362  score=0.633 LIMIT  SL               mfe=1.41 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=6302  score=0.626 LIMIT  SL               mfe=0.72 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=6327  score=0.621 LIMIT  SL               mfe=10.46 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6341  score=0.619 LIMIT  SL               mfe=3.08 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6301  score=0.588 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6303  score=0.584 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+
+2024-10-05 selected=LONG STOP SL
+  LONG  bar=6412  score=0.604 STOP   SL               mfe=7.39 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6414  score=0.561 STOP   SL               mfe=6.66 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6401  score=0.510 STOP   SL               mfe=9.37 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6405  score=0.493 STOP   SL               mfe=11.00 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6406  score=0.482 STOP   SL               mfe=9.75 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=6393  score=0.476 MARKET TP               mfe=38.19 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=6408  score=0.475 STOP   SL               mfe=11.98 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6409  score=0.436 STOP   SL               mfe=10.47 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+
+2024-10-07 selected=SHORT MARKET SL
+  SHORT bar=6429  score=0.620 LIMIT  SL               mfe=45.87 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=6428  score=0.619 LIMIT  SL               mfe=45.90 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6430  score=0.604 LIMIT  SL               mfe=46.66 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=6473  score=0.558 MARKET TP               mfe=23.23 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6467  score=0.556 MARKET SL               mfe=0.06 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=6456  score=0.544 LIMIT  UNFILLED         mfe=0.00 DOWNTREND_LH_LL | BULLISH_ACCEPTANCE
+  SHORT bar=6433  score=0.543 LIMIT  SL               mfe=43.82 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6458  score=0.541 LIMIT  SL               mfe=-2.70 DOWNTREND_LH_LL | NEUTRAL
+
+2024-10-08 selected=SHORT LIMIT SL
+  LONG  bar=6513  score=1.000 MARKET SL               mfe=4.35 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=6566  score=0.851 MARKET SL               mfe=1.54 DOWNTREND_LH_LL | NEUTRAL
+  SHORT bar=6547  score=0.791 MARKET SL               mfe=5.47 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6510  score=0.690 MARKET SL               mfe=39.65 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6506  score=0.675 STOP   SL               mfe=5.36 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=6477  score=0.673 MARKET TP               mfe=42.50 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  SHORT bar=6560  score=0.670 MARKET SL               mfe=0.07 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=6548  score=0.661 MARKET SL               mfe=3.17 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-10-09 selected=LONG LIMIT SL
+  SHORT bar=6652  score=0.679 MARKET TP               mfe=10.89 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=6609  score=0.624 LIMIT  SL               mfe=2.75 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=6631  score=0.594 LIMIT  TP               mfe=12.81 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6630  score=0.561 MARKET TP               mfe=15.86 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6613  score=0.560 MARKET SL               mfe=16.46 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=6597  score=0.554 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=6633  score=0.537 MARKET SL               mfe=11.24 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=6606  score=0.516 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+
+2024-10-15 selected=SHORT LIMIT SL
+  SHORT bar=7016  score=0.749 MARKET SL               mfe=0.10 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=6966  score=0.666 LIMIT  SL               mfe=11.58 UNDEFINED | BEARISH_ACCEPTANCE
+  SHORT bar=7026  score=0.632 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  LONG  bar=7009  score=0.612 LIMIT  TP               mfe=53.43 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=7027  score=0.586 STOP   SL               mfe=0.01 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+  SHORT bar=7006  score=0.568 MARKET SL               mfe=2.16 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=6983  score=0.529 LIMIT  SL               mfe=11.34 DOWNTREND_LH_LL | BEARISH_ACCEPTANCE
+  SHORT bar=7018  score=0.524 MARKET TP               mfe=7.82 WEAK_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-10-17 selected=SHORT MARKET SL
+  SHORT bar=7169  score=1.000 MARKET SL               mfe=7.67 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=7170  score=1.000 MARKET SL               mfe=6.57 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=7192  score=0.706 MARKET TP               mfe=34.18 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  SHORT bar=7168  score=0.691 MARKET SL               mfe=7.39 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=7161  score=0.684 STOP   TP               mfe=29.00 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=7188  score=0.654 LIMIT  TP               mfe=31.82 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=7164  score=0.647 MARKET SL               mfe=3.06 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=7121  score=0.641 MARKET SL               mfe=0.30 WEAK_STRUCTURE | NEUTRAL
+
+2024-10-19 selected=SHORT MARKET SL
+  LONG  bar=7330  score=0.288 LIMIT  TP               mfe=61.15 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7312  score=0.266 MARKET TP               mfe=53.35 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7313  score=0.262 MARKET TP               mfe=54.12 BOS_BULLISH | NEUTRAL
+  LONG  bar=7311  score=0.223 MARKET TP               mfe=54.20 BOS_BULLISH | NEUTRAL
+  LONG  bar=7332  score=0.201 LIMIT  TP               mfe=63.87 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7334  score=0.199 LIMIT  TP               mfe=61.73 BOS_BULLISH | NEUTRAL
+  SHORT bar=7331  score=0.193 MARKET SL               mfe=0.39 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7310  score=0.174 MARKET TP               mfe=55.80 BOS_BULLISH | BULLISH_ACCEPTANCE
+
+2024-10-21 selected=LONG LIMIT SL
+  LONG  bar=7390  score=0.437 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7395  score=0.434 LIMIT  SL               mfe=3.84 BOS_BULLISH | NEUTRAL
+  LONG  bar=7380  score=0.356 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7393  score=0.345 LIMIT  UNFILLED         mfe=0.00 BOS_BULLISH | BULLISH_ACCEPTANCE
+  SHORT bar=7368  score=0.314 LIMIT  SL               mfe=-0.12 UPTREND_HH_HL | BEARISH_ACCEPTANCE
+  LONG  bar=7394  score=0.294 MARKET SL               mfe=2.23 BOS_BULLISH | NEUTRAL
+  SHORT bar=7351  score=0.292 MARKET SL               mfe=1.50 BOS_BULLISH | BEARISH_ACCEPTANCE
+  SHORT bar=7352  score=0.288 MARKET SL               mfe=0.40 BOS_BULLISH | NEUTRAL
+
+2024-10-22 selected=SHORT LIMIT SL
+  SHORT bar=7457  score=0.757 LIMIT  SL               mfe=4.13 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=7406  score=0.722 MARKET SL               mfe=2.19 BOS_BEARISH | NEUTRAL
+  SHORT bar=7456  score=0.692 LIMIT  SL               mfe=1.49 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7408  score=0.665 MARKET SL               mfe=5.30 BOS_BEARISH | NEUTRAL
+  SHORT bar=7446  score=0.640 LIMIT  SL               mfe=2.41 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=7458  score=0.614 LIMIT  SL               mfe=3.98 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=7440  score=0.586 LIMIT  UNFILLED         mfe=0.00 MIXED_STRUCTURE | NEUTRAL
+  SHORT bar=7480  score=0.562 MARKET TP               mfe=7.44 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+
+2024-10-24 selected=LONG LIMIT SL
+  LONG  bar=7611  score=1.000 MARKET TP               mfe=32.15 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7622  score=1.000 LIMIT  UNFILLED         mfe=0.00 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7655  score=1.000 MARKET SL               mfe=53.14 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=7648  score=0.942 LIMIT  SL               mfe=54.77 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7593  score=0.859 MARKET TP               mfe=37.82 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=7632  score=0.848 LIMIT  TP               mfe=49.19 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=7624  score=0.846 LIMIT  TP               mfe=49.63 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=7623  score=0.831 LIMIT  UNFILLED         mfe=0.00 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+
+2024-10-25 selected=LONG MARKET SL
+  LONG  bar=7733  score=0.930 MARKET SL               mfe=4.95 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=7673  score=0.680 LIMIT  SL               mfe=-1.98 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=7701  score=0.673 LIMIT  SL               mfe=0.77 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=7720  score=0.615 LIMIT  SL               mfe=0.91 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=7723  score=0.615 LIMIT  SL               mfe=0.84 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7742  score=0.611 LIMIT  SL               mfe=0.93 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7690  score=0.609 LIMIT  SL               mfe=2.69 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=7714  score=0.604 LIMIT  SL               mfe=1.38 MIXED_STRUCTURE | BEARISH_ACCEPTANCE
+
+2024-10-26 selected=LONG LIMIT SL
+  SHORT bar=7782  score=0.570 MARKET SL               mfe=0.07 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=7764  score=0.480 MARKET SL               mfe=1.22 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=7788  score=0.458 STOP   SL               mfe=-0.48 UPTREND_HH_HL | NEUTRAL
+  LONG  bar=7766  score=0.430 LIMIT  TP               mfe=45.33 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=7771  score=0.408 MARKET SL               mfe=1.94 BOS_BULLISH | NEUTRAL
+  SHORT bar=7791  score=0.383 MARKET SL               mfe=-0.03 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=7781  score=0.383 STOP   TP               mfe=7.42 UPTREND_HH_HL | BULLISH_ACCEPTANCE
+  LONG  bar=7773  score=0.381 STOP   SL               mfe=47.01 BOS_BULLISH | BULLISH_ACCEPTANCE
+
+2024-10-30 selected=LONG LIMIT SL
+  SHORT bar=8008  score=0.880 MARKET SL               mfe=0.24 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=8000  score=0.831 LIMIT  SL               mfe=10.60 UPTREND_HH_HL | NEUTRAL
+  SHORT bar=7965  score=0.812 MARKET SL               mfe=0.92 WEAK_STRUCTURE | NEUTRAL
+  SHORT bar=7966  score=0.704 MARKET SL               mfe=0.69 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=8012  score=0.694 STOP   SL               mfe=3.64 BOS_BULLISH | BULLISH_ACCEPTANCE
+  LONG  bar=8003  score=0.669 STOP   SL               mfe=10.18 WEAK_STRUCTURE | NEUTRAL
+  LONG  bar=7964  score=0.661 MARKET SL               mfe=19.17 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=7983  score=0.647 MARKET SL               mfe=1.14 UPTREND_HH_HL | NEUTRAL
+
+2024-11-04 selected=LONG MARKET SL
+  LONG  bar=8260  score=1.000 MARKET SL               mfe=6.85 DOWNTREND_LH_LL | NEUTRAL
+  LONG  bar=8270  score=0.686 LIMIT  SL               mfe=7.16 MIXED_STRUCTURE | NEUTRAL
+  LONG  bar=8271  score=0.683 LIMIT  SL               mfe=6.27 MIXED_STRUCTURE | BULLISH_ACCEPTANCE
+  SHORT bar=8300  score=0.675 MARKET TP               mfe=7.25 WEAK_STRUCTURE | BULLISH_ACCEPTANCE
+  LONG  bar=8269  score=0.669 LIMIT  SL               mfe=11.33 MIXED_STRUCTURE | NEUTRAL

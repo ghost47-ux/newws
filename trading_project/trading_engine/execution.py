@@ -738,7 +738,11 @@ class ExecutionPlanner:
                 + 0.20 * time_pressure - 0.20 * ret_penalty
 
         supportive_confirmation = self._supportive_confirmation(trade, trade["direction"], conflict_pressure)
-        if supportive_confirmation:
+        # Acceptance is not sufficient to chase a move.  MARKET is only the
+        # high-conviction choice when its immediate-continuation estimate also
+        # beats the expected pullback by a meaningful margin; otherwise the
+        # same accepted setup should wait for its better location.
+        if supportive_confirmation and c_prob >= r_prob + 0.08:
             return float(np.clip(0.95, 0.0, 1.0))
 
         if conflict_pressure > 0.0:
@@ -1515,35 +1519,45 @@ class ExecutionBacktester:
         Trades exit ONLY via SL or TP — no session timeout.
         500-bar (~5 trading days on 15M) safety cap prevents runaway loops.
         """
-        outcome    = "MAX_BARS"   # safety-cap exit; indicates trade never resolved
+        outcome    = "OPEN_AT_DATA_END"
         exit_price = actual_entry
         mfe        = 0.0   # maximum favorable excursion (in price)
         mae        = 0.0   # maximum adverse excursion (in price)
         n_bars     = 0
 
-        future = df.iloc[start_idx: min(start_idx + 500, len(df))]
-        for _, bar in future.iterrows():
-            n_bars += 1
-            bar_h   = float(bar["high"])
-            bar_l   = float(bar["low"])
-
+        future = df.iloc[start_idx:]
+        highs = future["high"].to_numpy(dtype=float, copy=False)
+        lows = future["low"].to_numpy(dtype=float, copy=False)
+        if len(highs):
             if direction == "LONG":
-                mfe = max(mfe, bar_h - actual_entry)
-                mae = min(mae, bar_l - actual_entry)
+                sl_hits = np.flatnonzero(lows <= sl)
+                tp_hits = np.flatnonzero(highs >= tp)
             else:
-                mfe = max(mfe, actual_entry - bar_l)
-                mae = min(mae, actual_entry - bar_h)
+                sl_hits = np.flatnonzero(highs >= sl)
+                tp_hits = np.flatnonzero(lows <= tp)
 
-            if direction == "LONG":
-                if bar_l <= sl:
-                    exit_price = sl;  outcome = "SL"; break
-                if bar_h >= tp:
-                    exit_price = tp;  outcome = "TP"; break
+            first_sl = int(sl_hits[0]) if len(sl_hits) else None
+            first_tp = int(tp_hits[0]) if len(tp_hits) else None
+            # Match the former sequential implementation exactly: if both levels
+            # occur inside the same OHLC bar, the conservative SL check wins.
+            if first_sl is None and first_tp is None:
+                exit_idx = len(highs) - 1
+            elif first_tp is None or (first_sl is not None and first_sl <= first_tp):
+                exit_idx = first_sl
+                exit_price, outcome = sl, "SL"
             else:
-                if bar_h >= sl:
-                    exit_price = sl;  outcome = "SL"; break
-                if bar_l <= tp:
-                    exit_price = tp;  outcome = "TP"; break
+                exit_idx = first_tp
+                exit_price, outcome = tp, "TP"
+
+            observed_highs = highs[:exit_idx + 1]
+            observed_lows = lows[:exit_idx + 1]
+            if direction == "LONG":
+                mfe = float(np.max(observed_highs) - actual_entry)
+                mae = float(np.min(observed_lows) - actual_entry)
+            else:
+                mfe = float(actual_entry - np.min(observed_lows))
+                mae = float(actual_entry - np.max(observed_highs))
+            n_bars = exit_idx + 1
 
         pnl = ((exit_price - actual_entry) if direction == "LONG"
                else (actual_entry - exit_price)) * size * unit

@@ -45,12 +45,18 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
         structure = float(detail.get("structure_long", 0.0))
         penalty = float(detail.get("long_penalty", 1.0))
         rejection = float(detail.get("rejection_long", 0.0))
+        acceptance = float(detail.get("acceptance_long", 0.0))
+        opposing_acceptance = float(detail.get("acceptance_short", 0.0))
+        momentum = float(detail.get("momentum_long", 0.0))
         opp_penalty = float(detail.get("short_penalty", 1.0))
         struct_label = str(detail.get("struct_label", "")).upper()
     else:
         structure = float(detail.get("structure_short", 0.0))
         penalty = float(detail.get("short_penalty", 1.0))
         rejection = float(detail.get("rejection_short", 0.0))
+        acceptance = float(detail.get("acceptance_short", 0.0))
+        opposing_acceptance = float(detail.get("acceptance_long", 0.0))
+        momentum = float(detail.get("momentum_short", 0.0))
         opp_penalty = float(detail.get("long_penalty", 1.0))
         struct_label = str(detail.get("struct_label", "")).upper()
 
@@ -58,10 +64,19 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
     quality += 0.18 * structure
     quality += 0.08 * penalty
     quality += 0.07 * rejection
+    # A rejection identifies a possible turn; acceptance and momentum prove
+    # that the turn is holding.  Ranking the latter explicitly prevents the
+    # selector from repeatedly choosing the first wick of a failed reversal.
+    quality += 0.10 * acceptance
+    quality += 0.05 * momentum
     quality -= 0.04 * max(0.0, 1.0 - opp_penalty)
 
     if struct_label in {"WEAK_STRUCTURE", "MIXED_STRUCTURE"}:
         quality -= 0.12 * max(0.0, 0.35 - structure)
+        if acceptance < 0.45:
+            quality -= 0.14 * (0.45 - acceptance)
+        if acceptance < opposing_acceptance:
+            quality -= 0.08 * (opposing_acceptance - acceptance)
 
     if direction == "LONG" and htf_slope_pct < 0.30:
         quality -= 0.08
