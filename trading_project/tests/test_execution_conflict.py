@@ -137,6 +137,49 @@ class ExecutionConflictTest(unittest.TestCase):
 
         self.assertLess(support_pressure, conflict_pressure)
 
+    def test_strong_rejection_and_acceptance_favors_stop_entry(self):
+        trade = {
+            "direction": "LONG",
+            "entry_price": 100.0,
+            "stop_loss": 95.0,
+            "take_profit": 110.0,
+            "sub_classifier": "COMPRESSION_SQUEEZE",
+            "setup_tier": "B",
+            "htf_slope": 0.60,
+            "location_score": 70.0,
+            "rejection_label": "STRONG_BULLISH_REJECTION",
+            "acceptance_long": 0.70,
+            "sweep_reclaim": False,
+            "struct_label": "UPTREND_HH_HL",
+        }
+
+        limit_score = self.planner._score_limit(trade, self.df, 0, 1.0, 0.45, 0.70)
+        stop_score = self.planner._score_stop(trade, self.df, 0, 1.0, 0.45, 0.70)
+
+        self.assertGreater(stop_score, limit_score)
+
+    def test_supportive_confirmation_reduces_limit_bias_when_market_has_clear_acceptance(self):
+        trade = {
+            "direction": "LONG",
+            "entry_price": 100.0,
+            "stop_loss": 95.0,
+            "take_profit": 110.0,
+            "sub_classifier": "COMPRESSION_SQUEEZE",
+            "setup_tier": "B",
+            "htf_slope": 0.70,
+            "location_score": 75.0,
+            "rejection_label": "STRONG_BULLISH_REJECTION",
+            "acceptance_long": 0.70,
+            "acceptance_short": 0.20,
+            "sweep_reclaim": False,
+            "struct_label": "UPTREND_HH_HL",
+        }
+
+        limit_score = self.planner._score_limit(trade, self.df, 0, 1.0, 0.64, 0.40)
+        market_score = self.planner._score_market(trade, self.df, 0, 1.0, 0.64, 0.40)
+
+        self.assertGreater(market_score, limit_score)
+
     def test_conflicting_context_uses_deeper_limit_pullback(self):
         neutral_trade = {
             "direction": "LONG",

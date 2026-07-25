@@ -443,6 +443,39 @@ class DynamicOpportunityScorer:
         # selection decisively. This implements the user's requirement to
         # correct wrong-direction failures by changing the decision logic.
         rej_lbl = beh.get("rejection_label", "")
+        struct_label = str(stru.get("struct_label", "")).upper()
+        weak_structure_context = (
+            "WEAK" in struct_label or "MIXED" in struct_label or str_l < 0.32 or str_s < 0.32
+        )
+        price_pos_50 = float(g("price_pos_50", 0.5))
+        price_pos_20 = float(g("price_pos_20", 0.5))
+
+        # Premium/discount fade: if the market is trading at an extreme of the
+        # recent range and the current bar has strong directional energy but weak
+        # structure, treat it as a likely exhaustion/rejection at the boundary
+        # rather than a continuation. This is a common cause of wrong-direction
+        # losses in ranging and compression regimes.
+        if score_long >= score_short:
+            if (price_pos_50 > 0.72 and rej_l > 0.70 and mom_l_blended > 0.60 and str_l < 0.35):
+                score_short = float(np.clip(score_short * 1.55, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.55, 0.0, 1.0))
+            elif (price_pos_20 > 0.85 and rej_l > 0.65 and mom_l_blended > 0.55 and str_l < 0.35):
+                score_short = float(np.clip(score_short * 1.30, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+            elif (rej_l > 0.70 and acc_l < 0.35 and str_l < 0.30 and price_pos_50 > 0.65):
+                score_short = float(np.clip(score_short * 2.10, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.25, 0.0, 1.0))
+        else:
+            if (price_pos_50 < 0.28 and rej_s > 0.70 and mom_s_blended > 0.60 and str_s < 0.35):
+                score_long  = float(np.clip(score_long  * 1.55, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.55, 0.0, 1.0))
+            elif (price_pos_20 < 0.15 and rej_s > 0.60 and mom_s_blended > 0.50 and str_s < 0.35):
+                score_long  = float(np.clip(score_long  * 1.30, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
+            elif (rej_s > 0.70 and acc_s < 0.35 and str_s < 0.30 and price_pos_50 < 0.35):
+                score_long  = float(np.clip(score_long  * 1.40, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.60, 0.0, 1.0))
+
         # Strong contradiction flip: when the opportunity is being scored in the
         # opposite direction to the evidence coming from rejection, HTF context,
         # and weak structure, the scorer should prefer the opposing side rather
@@ -454,6 +487,46 @@ class DynamicOpportunityScorer:
         ) or (
             "BULLISH_REJECTION" in rej_lbl or "STRONG_BULLISH_REJECTION" in rej_lbl
         )
+
+        # New rule: if price is at a range extreme and the rejection label is
+        # explicitly against the current side, fade the favoured direction even
+        # when the structure is not technically weak. These are classic premium/
+        # discount rejection setups that repeatedly fail as continuation trades.
+        boundary_rejection_long = (
+            (price_pos_50 > 0.72 or price_pos_20 > 0.85)
+            and ("BEARISH_REJECTION" in rej_lbl or "STRONG_BEARISH_REJECTION" in rej_lbl)
+            and htf < 0.40
+            and score_long >= score_short
+        )
+        boundary_rejection_short = (
+            (price_pos_50 < 0.28 or price_pos_20 < 0.15)
+            and ("BULLISH_REJECTION" in rej_lbl or "STRONG_BULLISH_REJECTION" in rej_lbl)
+            and htf > 0.60
+            and score_short >= score_long
+        )
+
+        if boundary_rejection_long:
+            score_short = float(np.clip(score_short * 1.60, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.55, 0.0, 1.0))
+        elif boundary_rejection_short:
+            score_long  = float(np.clip(score_long  * 1.60, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.55, 0.0, 1.0))
+        # If the setup is weak structurally and the HTF is clearly conflicting
+        # with the currently favoured side, fade the bar instead of forcing a
+        # directional continuation. This catches the range-extreme, weak-structure
+        # failures that were still being selected on the wrong side.
+        elif weak_structure_context and htf < 0.35 and score_long >= score_short:
+            score_short = float(np.clip(score_short * 1.55, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.55, 0.0, 1.0))
+        elif weak_structure_context and htf > 0.65 and score_short >= score_long:
+            score_long  = float(np.clip(score_long  * 1.55, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.55, 0.0, 1.0))
+        elif weak_structure_context and price_pos_50 > 0.82 and htf < 0.40 and score_long >= score_short:
+            score_short = float(np.clip(score_short * 1.35, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+        elif weak_structure_context and price_pos_50 < 0.18 and htf > 0.60 and score_short >= score_long:
+            score_long  = float(np.clip(score_long  * 1.35, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
 
         if score_long > score_short:
             if ("BEARISH_REJECTION" in rej_lbl or "STRONG_BEARISH_REJECTION" in rej_lbl) and htf < 0.38:

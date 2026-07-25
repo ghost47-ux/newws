@@ -26,6 +26,19 @@ from .scoring import DynamicOpportunityScorer
 from . import utils as U
 
 
+def _select_best_trade_candidate(candidates: list, htf_slope_pct: float = 0.5):
+    """Pick the best trade candidate by tradeability, not by raw score alone."""
+    ranked = []
+    for score, direction, idx, detail in candidates:
+        tradeability = _tradeability_score(score, detail, direction, htf_slope_pct)
+        ranked.append((tradeability, score, direction, idx, detail))
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    if not ranked:
+        return None
+    tradeability, score, direction, idx, detail = ranked[0]
+    return score, direction, idx, detail, tradeability
+
+
 def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pct: float) -> float:
     """Rank how tradeable a setup is without blocking it; higher is better."""
     if direction == "LONG":
@@ -48,12 +61,17 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
     quality -= 0.04 * max(0.0, 1.0 - opp_penalty)
 
     if struct_label in {"WEAK_STRUCTURE", "MIXED_STRUCTURE"}:
-        quality -= 0.08 * max(0.0, 0.35 - structure)
+        quality -= 0.12 * max(0.0, 0.35 - structure)
 
     if direction == "LONG" and htf_slope_pct < 0.30:
-        quality -= 0.06
+        quality -= 0.08
     elif direction == "SHORT" and htf_slope_pct > 0.70:
-        quality -= 0.06
+        quality -= 0.08
+
+    if penalty < 0.45 and structure < 0.25:
+        quality -= 0.12
+    if rejection < 0.25 and structure < 0.25:
+        quality -= 0.10
 
     return float(np.clip(quality, 0.0, 1.0))
 
@@ -134,6 +152,20 @@ def select_daily_trade(
         detail = best.get("detail", {})
         best["tradeability"] = _tradeability_score(
             best.get("score", 0.0), detail, best.get("direction", "LONG"), htf_slope_pct
+        )
+
+    # Prefer the most tradeable bar in the session, not merely the highest raw score.
+    candidates = scorer.get_top_candidates(n=len(scorer._candidates))
+    best_candidate = _select_best_trade_candidate(candidates, htf_slope_pct)
+    if best_candidate is not None:
+        score, direction, idx, detail, tradeability = best_candidate
+        best = dict(
+            bar_idx=idx,
+            score=score,
+            direction=direction,
+            sub_classifier=sub_clf,
+            detail=detail,
+            tradeability=tradeability,
         )
 
     # ── Absolute fallback ─────────────────────────────────────────────────────

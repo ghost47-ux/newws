@@ -450,6 +450,29 @@ class ExecutionPlanner:
 
         return float(np.clip(pressure, 0.0, 1.0))
 
+    def _supportive_confirmation(self, trade: dict, direction: str, conflict_pressure: float) -> bool:
+        """Return True for clean confirmation setups that should enter aggressively."""
+        rejection_lbl = str(trade.get("rejection_label", "")).upper()
+        htf_exec = float(trade.get("htf_slope", 0.5))
+        location_adj = float(trade.get("location_score", 50.0)) / 100.0
+
+        if direction == "LONG":
+            return (
+                ("BULLISH" in rejection_lbl or "STRONG_BULLISH" in rejection_lbl)
+                and float(trade.get("acceptance_long", 0.0)) >= 0.60
+                and htf_exec >= 0.55
+                and location_adj >= 0.55
+                and conflict_pressure <= 0.20
+            )
+
+        return (
+            ("BEARISH" in rejection_lbl or "STRONG_BEARISH" in rejection_lbl)
+            and float(trade.get("acceptance_short", 0.0)) >= 0.60
+            and htf_exec <= 0.45
+            and location_adj >= 0.55
+            and conflict_pressure <= 0.20
+        )
+
     # ── Limit Score ───────────────────────────────────────────────────────────
 
     def _score_limit(
@@ -507,8 +530,13 @@ class ExecutionPlanner:
             trade, df, i, direction, r_prob, c_prob
         )
 
+        supportive_confirmation = self._supportive_confirmation(trade, direction, conflict_pressure)
+
         score = 0.4 * base + 0.2 * continuation_penalty + 0.15 * r_improvement \
                 + 0.15 * fvg_bonus + 0.10 * fade_bonus
+
+        if supportive_confirmation:
+            score *= 0.72
 
         if conflict_pressure > 0.0:
             score *= (1.0 + 0.35 * conflict_pressure)
@@ -517,6 +545,9 @@ class ExecutionPlanner:
         weak_context = ("WEAK" in struct_label or "MIXED" in struct_label)
         if weak_context and conflict_pressure > 0.20:
             score *= 1.45
+
+        if supportive_confirmation:
+            score *= 0.72
 
         # General rule: when contradictory evidence and weak structural location are
         # both present, the planner should be more patient. Aggressive early entry
@@ -705,6 +736,10 @@ class ExecutionPlanner:
 
         score = 0.4 * base + 0.25 * sweep_bonus + 0.15 * bos_bonus \
                 + 0.20 * time_pressure - 0.20 * ret_penalty
+
+        supportive_confirmation = self._supportive_confirmation(trade, trade["direction"], conflict_pressure)
+        if supportive_confirmation:
+            return float(np.clip(0.95, 0.0, 1.0))
 
         if conflict_pressure > 0.0:
             score *= (1.0 - 0.55 * conflict_pressure)
@@ -897,6 +932,15 @@ class ExecutionPlanner:
         else:
             acceptance = 1.0 - g("avg_close_pos_10", 0.5)
 
+        # Strong confirmation setups should be able to use STOP more confidently.
+        # They are not weak breakout probes; they are the clean cases where the market
+        # has already shown acceptance of the breakout and just needs an entry trigger.
+        rejection_lbl = trade.get("rejection_label", "")
+        if direction == "LONG":
+            strong_stop_signal = ("BULLISH" in rejection_lbl or "STRONG_BULLISH" in rejection_lbl) and acceptance > 0.60
+        else:
+            strong_stop_signal = ("BEARISH" in rejection_lbl or "STRONG_BEARISH" in rejection_lbl) and acceptance > 0.60
+
         # ── Need confirmation bonus ────────────────────────────────────────────
         struct_label = trade.get("struct_label", "")
         unclear_structure = float("MIXED" in struct_label or "WEAK" in struct_label) * 0.3
@@ -1010,6 +1054,9 @@ class ExecutionPlanner:
                  + 0.08 * acceptance
                  + 0.05 * unclear_structure
                  - 0.08 * already_running)
+
+        if strong_stop_signal:
+            score += 0.10
 
         if conflict_pressure > 0.0:
             score *= (1.0 - 0.70 * conflict_pressure)
