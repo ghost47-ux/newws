@@ -26,6 +26,38 @@ from .scoring import DynamicOpportunityScorer
 from . import utils as U
 
 
+def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pct: float) -> float:
+    """Rank how tradeable a setup is without blocking it; higher is better."""
+    if direction == "LONG":
+        structure = float(detail.get("structure_long", 0.0))
+        penalty = float(detail.get("long_penalty", 1.0))
+        rejection = float(detail.get("rejection_long", 0.0))
+        opp_penalty = float(detail.get("short_penalty", 1.0))
+        struct_label = str(detail.get("struct_label", "")).upper()
+    else:
+        structure = float(detail.get("structure_short", 0.0))
+        penalty = float(detail.get("short_penalty", 1.0))
+        rejection = float(detail.get("rejection_short", 0.0))
+        opp_penalty = float(detail.get("long_penalty", 1.0))
+        struct_label = str(detail.get("struct_label", "")).upper()
+
+    quality = score
+    quality += 0.18 * structure
+    quality += 0.08 * penalty
+    quality += 0.07 * rejection
+    quality -= 0.04 * max(0.0, 1.0 - opp_penalty)
+
+    if struct_label in {"WEAK_STRUCTURE", "MIXED_STRUCTURE"}:
+        quality -= 0.08 * max(0.0, 0.35 - structure)
+
+    if direction == "LONG" and htf_slope_pct < 0.30:
+        quality -= 0.06
+    elif direction == "SHORT" and htf_slope_pct > 0.70:
+        quality -= 0.06
+
+    return float(np.clip(quality, 0.0, 1.0))
+
+
 def select_daily_trade(
     day_records: list,
     df: pd.DataFrame,
@@ -98,6 +130,12 @@ def select_daily_trade(
 
     best = scorer.get_best()
 
+    if best is not None:
+        detail = best.get("detail", {})
+        best["tradeability"] = _tradeability_score(
+            best.get("score", 0.0), detail, best.get("direction", "LONG"), htf_slope_pct
+        )
+
     # ── Absolute fallback ─────────────────────────────────────────────────────
     if best is None:
         last = session_records[-1]
@@ -107,6 +145,7 @@ def select_daily_trade(
             direction      = "LONG",
             sub_classifier = sub_clf,
             detail         = {},
+            tradeability   = 0.05,
         )
 
     # ── Build full trade dict ─────────────────────────────────────────────────

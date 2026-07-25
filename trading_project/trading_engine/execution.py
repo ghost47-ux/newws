@@ -412,9 +412,11 @@ class ExecutionPlanner:
         location = float(trade.get("location_score", 50.0)) / 100.0
 
         if direction == "LONG":
-            if "BEARISH_REJECTION" in rejection_lbl or "BULLISH_REJECTION" in rejection_lbl:
+            # Only opposite-direction rejection is contradictory. Supportive
+            # rejection should not be treated as a reason to avoid the trade.
+            if "BEARISH_REJECTION" in rejection_lbl:
                 pressure += 0.35
-            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl:
+            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl and "BEARISH_REJECTION" in rejection_lbl:
                 pressure += 0.15
             if htf < 0.38:
                 pressure += 0.25
@@ -429,9 +431,9 @@ class ExecutionPlanner:
             if c_prob < r_prob + 0.05 and r_prob > 0.55:
                 pressure += 0.10
         else:
-            if "BULLISH_REJECTION" in rejection_lbl or "BEARISH_REJECTION" in rejection_lbl:
+            if "BULLISH_REJECTION" in rejection_lbl:
                 pressure += 0.35
-            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl:
+            if "STRONG_" in rejection_lbl and "REJECTION" in rejection_lbl and "BULLISH_REJECTION" in rejection_lbl:
                 pressure += 0.15
             if htf > 0.62:
                 pressure += 0.25
@@ -510,6 +512,11 @@ class ExecutionPlanner:
 
         if conflict_pressure > 0.0:
             score *= (1.0 + 0.35 * conflict_pressure)
+
+        struct_label = str(trade.get("struct_label", "")).upper()
+        weak_context = ("WEAK" in struct_label or "MIXED" in struct_label)
+        if weak_context and conflict_pressure > 0.20:
+            score *= 1.45
 
         # General rule: when contradictory evidence and weak structural location are
         # both present, the planner should be more patient. Aggressive early entry
@@ -701,6 +708,11 @@ class ExecutionPlanner:
 
         if conflict_pressure > 0.0:
             score *= (1.0 - 0.55 * conflict_pressure)
+
+        struct_label = str(trade.get("struct_label", "")).upper()
+        weak_context = ("WEAK" in struct_label or "MIXED" in struct_label)
+        if weak_context and conflict_pressure > 0.20:
+            score *= 0.35
 
         # General rule: contradictory context plus poor location is not a strong
         # signal to chase immediately. When the market is rejecting the thesis or
@@ -1002,6 +1014,11 @@ class ExecutionPlanner:
         if conflict_pressure > 0.0:
             score *= (1.0 - 0.70 * conflict_pressure)
 
+        struct_label = str(trade.get("struct_label", "")).upper()
+        weak_context = ("WEAK" in struct_label or "MIXED" in struct_label)
+        if weak_context and conflict_pressure > 0.20:
+            score *= 0.30
+
         # General rule: contradictory context plus poor structural location is
         # not a good candidate for breakout confirmation. STOP waits for another
         # confirmation step that the market often fails to provide cleanly.
@@ -1140,15 +1157,37 @@ class ExecutionPlanner:
             bot = primary - zone_size
 
         elif exec_type == "LIMIT":
-            # Compute optimal limit level using retracement probability
-            # Higher r_prob → aim for a deeper retrace
-            # Base retracement: 0.30-0.75 ATR back from entry
+            # Compute optimal limit level using retracement probability.
+            # In conflicted setups, the market is often still probing and the
+            # better plan is to wait for a deeper pullback rather than chase a
+            # near-entry level that is likely to get hit by the stop before the
+            # thesis develops.
             retrace_atr = 0.30 + r_prob * 0.45   # 0.30 ATR (low prob) to 0.75 ATR (high prob)
             if trade.get("sub_classifier") == "COMPRESSION_SQUEEZE":
                 retrace_atr = 0.35 + r_prob * 0.55
+
+            conflict_pressure = self._context_conflict_pressure(
+                trade, df, i, direction, r_prob, c_prob
+            )
+            location_adj = float(trade.get("location_score", 50.0)) / 100.0
+            struct_label = str(trade.get("struct_label", "")).upper()
+            weak_context = ("WEAK" in struct_label or "MIXED" in struct_label)
+            if weak_context and conflict_pressure > 0.20:
+                retrace_atr += 0.35
+            if conflict_pressure > 0.45 and location_adj < 0.45:
+                retrace_atr += 0.25
+            elif conflict_pressure > 0.20:
+                retrace_atr += 0.10
+            if weak_context and location_adj < 0.45:
+                retrace_atr += 0.15
+            retrace_atr = float(np.clip(retrace_atr, 0.30, 1.25))
+
             retrace_dist = retrace_atr * atr
 
-            # Also check for FVG or structural level
+            # Also check for FVG or structural level. In conflicted setups, the
+            # better plan is to wait for a deeper pullback rather than sitting at
+            # the most aggressive near-entry level. For LONG, that means a lower
+            # buy limit; for SHORT, a higher sell limit.
             if direction == "LONG":
                 fvg_bot = U.safe_get(df, "fvg_bull_bot", i, None)
                 struct_low = U.safe_get(df, "last_swing_low", i, None)
@@ -1158,7 +1197,10 @@ class ExecutionPlanner:
                 if struct_low and not pd.isna(struct_low) and \
                    entry_px - float(struct_low) < stop_dist * 1.5:
                     candidates.append(float(struct_low) + atr * 0.20)
-                primary = max(candidates)   # for LONG, take the highest limit price
+                if conflict_pressure > 0.20 and location_adj < 0.45:
+                    primary = min(candidates)
+                else:
+                    primary = max(candidates)
                 primary = max(primary, sl + atr * 0.15)   # never below SL
             else:
                 fvg_top = U.safe_get(df, "fvg_bear_top", i, None)
@@ -1169,7 +1211,10 @@ class ExecutionPlanner:
                 if struct_high and not pd.isna(struct_high) and \
                    float(struct_high) - entry_px < stop_dist * 1.5:
                     candidates.append(float(struct_high) - atr * 0.20)
-                primary = min(candidates)   # for SHORT, take the lowest limit price
+                if conflict_pressure > 0.20 and location_adj < 0.45:
+                    primary = max(candidates)
+                else:
+                    primary = min(candidates)
                 primary = min(primary, sl - atr * 0.15)
 
             zone_size = atr * 0.25
