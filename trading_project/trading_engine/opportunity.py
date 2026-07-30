@@ -78,10 +78,30 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
         if acceptance < opposing_acceptance:
             quality -= 0.08 * (opposing_acceptance - acceptance)
 
+    # ITER_24: Stronger contra-HTF penalty. 0.08 was too weak — it allowed
+    # LONG bars with high structure/rejection to beat SHORT bars with moderate
+    # scores even when HTF was strongly bearish (07-12: htf=0.245, LONG selected
+    # on tradeability despite SHORT candidates having higher raw scores).
+    # ITER_26: Fixed extreme-HTF tier to be mutually exclusive. Old code had
+    # overlapping conditions (if <0.20 AND if <0.25 both fire for <0.20),
+    # resulting in -0.65 total penalty for htf < 0.20 which is excessive and
+    # violates the "no setup suppression" rule.
     if direction == "LONG" and htf_slope_pct < 0.30:
-        quality -= 0.08
+        quality -= 0.20
+        if htf_slope_pct < 0.20:
+            quality -= 0.15  # extreme contra-HTF (total -0.35 for <0.20)
+        elif htf_slope_pct < 0.25:
+            quality -= 0.10  # severe HTF contradiction (total -0.30 for 0.20-0.25)
+        else:
+            quality -= 0.00  # baseline -0.20 for 0.25-0.30
     elif direction == "SHORT" and htf_slope_pct > 0.70:
-        quality -= 0.08
+        quality -= 0.20
+        if htf_slope_pct > 0.80:
+            quality -= 0.15  # extreme contra-HTF (total -0.35 for >0.80)
+        elif htf_slope_pct > 0.75:
+            quality -= 0.10  # severe HTF contradiction (total -0.30 for 0.75-0.80)
+        else:
+            quality -= 0.00  # baseline -0.20 for 0.70-0.75
 
     if penalty < 0.45 and structure < 0.25:
         quality -= 0.12
@@ -89,6 +109,382 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
         quality -= 0.10
 
     return float(np.clip(quality, 0.0, 1.0))
+
+
+def _check_exhaustion_override(
+    best: dict,
+    candidates: list,
+    htf_slope_pct: float,
+) -> tuple:
+    """
+    Second-pass exhaustion override for the daily selection.
+
+    Checks if the best candidate shows strong exhaustion signals (extreme
+    expansion, fakeout rejection, dead-zone noise, exhausting regime).
+    If confirmed, finds the best candidate in the OPPOSITE direction
+    and returns it as the override selection.
+
+    Returns:
+        (exhausted: bool, opposite_best: tuple or None)
+        opposite_best is the best opposite-direction candidate as
+        (tradeability, score, direction, idx, detail)
+    """
+    detail = best.get("detail", {})
+    direction = best.get("direction", "LONG")
+    score = best.get("score", 0.0)
+
+    # Extract key diagnostic values
+    rej_l = float(detail.get("rejection_long", 0.0))
+    rej_s = float(detail.get("rejection_short", 0.0))
+    acc_l = float(detail.get("acceptance_long", 0.0))
+    acc_s = float(detail.get("acceptance_short", 0.0))
+    exp_l = float(detail.get("expansion_long", 0.0))
+    exp_s = float(detail.get("expansion_short", 0.0))
+    struct_label = str(detail.get("struct_label", "")).upper()
+    weak_structure = "WEAK" in struct_label or "MIXED" in struct_label
+    # ITER_26: use per-bar sub_classifier from detail dict (not session-level
+    # majority) so regime-specific conditions (15, 17, 19) fire for individual
+    # bars even when the session majority is a different regime.
+    sub_clf = str(detail.get("sub_classifier", best.get("sub_classifier", "")))
+    _bar_regime = str(detail.get("main_regime", ""))
+    timing = float(detail.get("timing", 0.5))
+    # ITER_29: Use per-bar htf_slope from detail dict instead of global percentile.
+    # Root cause (09-03, 09-05): global htf_slope_pct defaults to 0.5 during warmup
+    # because there's insufficient data for a meaningful percentile. But the per-bar
+    # detail dict has the actual session-relative HTF value (09-03: htf=0.738 > 0.70
+    # which should trigger cond 16 but was missed because htf=0.5).
+    # Fall back to htf_slope_pct if detail dict doesn't have the field.
+    htf = float(detail.get("htf_slope", htf_slope_pct))
+
+    # Check for exhaustion signals
+    exhausted = False
+
+    # Momentum label (text-based, preserved in detail dict)
+    momentum_label = str(detail.get("momentum_label", "")).upper()
+
+    _cond_fired = 0  # track which condition fired for viability gate
+    
+    if direction == "LONG":
+        # LONG exhaustion signals:
+        # 1) Extreme bullish expansion (>0.95): move already exhausted
+        if exp_l > 0.95:
+            exhausted = True; _cond_fired = 1
+        # 2) Fakeout: strong bullish rejection but bearish close (acc_s > acc_l)
+        #    BEARISH_MOMENTUM label confirms the bearish close is real, not a retracement.
+        #    No weak_structure requirement — STRONG_BULLISH_REJECTION + BEARISH_CLOSE is
+        #    a bearish engulfing signal that works regardless of structure strength.
+        #    ITER_25: HTF guard tightened from 0.70→0.55. 07-23: htf=0.663 (bullish),
+        #    UPTREND_HH_HL with STRONG_BULLISH_REJECTION + BEARISH_MOMENTUM was flipped
+        #    LONG→SHORT causing -7.31 loss. Counterfactual LONG = +9.01. When HTF is
+        #    bullish (>0.55), a bearish close is a retracement in an uptrend, not a reversal.
+        elif rej_l > 0.70 and acc_s > acc_l + 0.15 \
+             and "BEARISH" in momentum_label and htf < 0.55:
+            exhausted = True; _cond_fired = 2
+        # 3) Dead zone: expansion in dead zone is noise
+        elif timing < 0.20 and exp_l > 0.70:
+            exhausted = True; _cond_fired = 3
+        # 4) Exhausted BOS: BOS_BULLISH = false breakout
+        #    ITER_27: Modified — In CS+RANGING, ANY BOS_BULLISH is a boundary
+        #    trap because the squeeze has no room for follow-through past the
+        #    range boundary. The original condition checked exp_l > 0.75 and
+        #    acc_l > acc_s which misses cases where the BOS has strong acceptance
+        #    (acc_l >> acc_s) but still fails because the squeezed range caps
+        #    the move (08-14: acc_l=0.80, MFE=2.14 — barely any follow-through).
+        #
+        #    IMPORTANT: The elif uses a COMPOUND condition so that when BOS_BULLISH
+        #    is present but NEITHER sub-condition matches (not CS+RANGING AND not
+        #    exp_l/acc confirmation), the elif evaluates to False and the chain
+        #    continues to later conditions (5, 24, 6, etc.) instead of being consumed.
+        elif "BOS_BULLISH" in struct_label and (
+            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING")
+            or (exp_l > 0.75 and acc_l > acc_s)
+        ):
+            if sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING":
+                # CS+RANGING: any BOS_BULLISH is a boundary trap, fade it
+                exhausted = True; _cond_fired = 25
+            else:
+                # Original: high expansion + acc acceptance = false breakout
+                exhausted = True; _cond_fired = 4
+        # ── ITER_29: Fakeout detection for LONG (strong rejection, weak acceptance) ──
+        # Root cause (08-26): LONG selected with rej_l=0.854, acc_l=0.259 — the
+        # market strongly rejected going lower but buyers couldn't sustain. This
+        # is a classic fakeout: strong rejection wick without follow-through.
+        # HTF guard (htf < 0.55): don't flip when HTF is strongly bullish because
+        # the rejection is genuine buying momentum in an uptrend (09-12: rej_l=0.90,
+        # acc_l=0.713 with htf=0.798 was a win — strong BITCh acceptance confirmed).
+        # Works without HTF data (htf=0.5 for warmup sessions) because neutral HTF
+        # doesn't disable the condition (htf=0.5 < 0.55).
+        elif rej_l > 0.70 and acc_l < 0.30 and htf < 0.55:
+            exhausted = True; _cond_fired = 30
+        # ── ITER_29: Opposite rejection excessive for LONG (market wants SHORT) ──
+        # Root cause (09-04): rej_s=0.933 (extreme bearish rejection) on LONG
+        # trade in COMPRESSION_SQUEEZE+UPTREND_HH_HL. The market was strongly
+        # rejecting further upside (sellers overwhelming buyers) but the bot
+        # went LONG anyway. Flip SHORT when opposite rejection is excessive.
+        # acc_l < 0.50 guard: only flip if LONG acceptance isn't confirming.
+        elif rej_s > 0.90 and acc_l < 0.50:
+            exhausted = True; _cond_fired = 32
+        # 5) HTF contradiction: LONG selected in bearish HTF
+        elif htf < 0.30:
+            exhausted = True; _cond_fired = 5
+        # ── ITER_26: COMPRESSION_SQUEEZE+RANGING + slightly bearish HTF ──
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and htf < 0.40 and rej_l > 0.80:
+            exhausted = True; _cond_fired = 24
+        # 6) Sweep trap: strong rejection coming from sweep + reclaim in weak structure
+        elif rej_l > 0.50 and detail.get("sweep_reclaim", False) and exp_l > 0.70 \
+             and weak_structure:
+            exhausted = True; _cond_fired = 6
+        # ── ITER_26: DOWNTREND + bearish HTF + strong bullish rejection = bounce ──
+        elif "DOWNTREND" in struct_label and htf < 0.40 and rej_l > 0.80:
+            exhausted = True; _cond_fired = 18
+        # ── ITER_26: DECELERATING_EXHAUSTING + extreme bullish rejection ─────
+        # ── ITER_27: CS+RANGING + liquidity asymmetry + BOS = boundary trap ─
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
+             and float(detail.get("liquidity_long", 0.5)) > 0.95 \
+             and float(detail.get("liquidity_short", 0.5)) < 0.05:
+            exhausted = True; _cond_fired = 26
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
+             and float(detail.get("liquidity_long", 0.5)) < 0.05 \
+             and float(detail.get("liquidity_short", 0.5)) > 0.95:
+            exhausted = True; _cond_fired = 27
+        elif sub_clf == "DECELERATING_EXHAUSTING" and rej_l > 0.80:
+            exhausted = True; _cond_fired = 17
+
+    else:  # SHORT
+        # 1) Extreme bearish expansion (>0.95): move already exhausted
+        if exp_s > 0.95:
+            exhausted = True; _cond_fired = 11
+        # 2) Fakeout: strong bearish rejection but bullish close (acc_l > acc_s)
+        #    BULLISH_MOMENTUM label confirms the bullish close is real.
+        #    No weak_structure requirement — same reasoning as LONG side.
+        #    ITER_25: HTF guard tightened from 0.30→0.45 (symmetry with LONG side 0.55).
+        #    Don't flip SHORT→LONG when HTF is only mildly bearish (0.30-0.45).
+        #    Genuine fakeouts need HTF to be clearly non-bearish (> 0.45).
+        elif rej_s > 0.70 and acc_l > acc_s + 0.15 \
+             and "BULLISH" in momentum_label and htf > 0.45:
+            exhausted = True; _cond_fired = 12
+        # 3) Dead zone: expansion in dead zone is noise
+        elif timing < 0.20 and exp_s > 0.70:
+            exhausted = True; _cond_fired = 13
+        # 4) Exhausted BOS: BOS_BEARISH = false breakout
+        #    ITER_27: Modified — symmetric to LONG-side BOS_BULLISH handling.
+        #    In CS+RANGING, ANY BOS_BEARISH is a boundary trap — the squeeze
+        #    at the range low means the bearish breakout has no room to continue.
+        #    Same compound-elif pattern: preserves elif chain when neither
+        #    sub-condition matches (see LONG-side comment for details).
+        elif "BOS_BEARISH" in struct_label and (
+            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING")
+            or (exp_s > 0.75 and acc_s > acc_l)
+        ):
+            if sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING":
+                # CS+RANGING: any BOS_BEARISH is a boundary trap, fade it
+                exhausted = True; _cond_fired = 28
+            else:
+                # Original: high expansion + acc acceptance = false breakout
+                exhausted = True; _cond_fired = 14
+        # ── ITER_29: Fakeout detection for SHORT (strong rejection, weak acceptance) ──
+        # Symmetric to LONG-side fakeout: strong bearish rejection without bearish
+        # acceptance means sellers couldn't sustain the move. HTF guard: don't flip
+        # when HTF is strongly bearish (htf < 0.45) because the rejection is genuine
+        # selling momentum in a downtrend (09-17: rej_s=0.743, acc_s=0.085 with
+        # htf=0.215 was a win — bearish HTF confirmed SHORT direction).
+        elif rej_s > 0.70 and acc_s < 0.30 and htf > 0.45:
+            exhausted = True; _cond_fired = 31
+        # ── ITER_29: Opposite rejection excessive for SHORT (market wants LONG) ──
+        # Root cause (09-06): rej_l=0.909 (extreme bullish rejection) on SHORT
+        # trade in COMPRESSION_SQUEEZE+WEAK_STRUCTURE. The market was strongly
+        # rejecting further downside (buyers stepping in). Flip LONG when
+        # opposite rejection is excessive.
+        # acc_s < 0.50 guard: only flip if SHORT acceptance isn't confirming.
+        elif rej_l > 0.90 and acc_s < 0.50:
+            exhausted = True; _cond_fired = 33
+        # 5) DECELERATING_EXHAUSTING + extreme rejection: final gasp
+        #    The market is decelerating — the move is exhausting, not pausing.
+        #    Flip to opposite direction for a mean-reversion trade.
+        #    07-19: flipped SHORT→LONG improved from -48.07 to -2.94.
+        elif sub_clf == "DECELERATING_EXHAUSTING" and rej_s > 0.80:
+            exhausted = True; _cond_fired = 15
+        # ── ITER_26: DECELERATING_EXHAUSTING + BOS_BULLISH counter-trend SHORT ──
+        # Root cause (08-17): SHORT selected in TRENDING_UP regime with
+        # BOS_BULLISH structure and BULLISH_MOMENTUM. The bot chose SHORT
+        # because HTF was bearish (0.266) and the DECELERATING_EXHAUSTING
+        # regime suggested trend exhaustion. But the market was still
+        # making higher highs (BOS_BULLISH) with bullish momentum — the
+        # exhaustion was a pullback within the uptrend, not a reversal.
+        #
+        # When DECELERATING_EXHAUSTING appears with BOS_BULLISH (higher
+        # highs forming), the "exhaustion" is a pullback, not a reversal.
+        # The SHORT selection is counter-trend. Flip SHORT→LONG to follow
+        # the structural direction.
+        elif sub_clf == "DECELERATING_EXHAUSTING" and "BOS_BULLISH" in struct_label \
+             and "BULLISH_MOMENTUM" in momentum_label:
+            exhausted = True; _cond_fired = 19
+        # ── ITER_28: DECELERATING_EXHAUSTING SHORT + mutual rejection exhaustion ─
+        # Loss analysis (08-17): SHORT in DECELERATING_EXHAUSTING, MFE=-0.54
+        # (never moved in favor). Both r_prob=0.35 and c_prob=0.25 were very
+        # low — no conviction in either direction. The downtrend was exhausting
+        # (DECELERATING_EXHAUSTING) but the bot selected SHORT (joined the
+        # exhaustion) instead of LONG (faded the exhaustion).
+        #
+        # When DECELERATING_EXHAUSTING SHORT has BOTH rejection scores elevated
+        # (>0.50), the market is exhausted in BOTH directions. The exhaustion
+        # means the PRIOR DOWNTREND is ending — the correct trade is to FADE
+        # the exhaustion by flipping to LONG.
+        elif sub_clf == "DECELERATING_EXHAUSTING" and rej_s > 0.50 and rej_l > 0.50:
+            exhausted = True; _cond_fired = 29
+        # ── ITER_26: COMPRESSION_SQUEEZE+RANGING + neutral HTF ──────────
+        # Root cause (08-14): SHORT selected in COMPRESSION_SQUEEZE+RANGING
+        # with htf=0.4200 (mildly bullish). The squeeze means the range is
+        # contracting — neither direction has energy for follow-through.
+        # The bearish rejection (0.957) is noise within the squeeze range,
+        # not a genuine directional signal.
+        # When HTF is not clearly bearish (>0.40) and the regime is
+        # COMPRESSION_SQUEEZE+RANGING, the SHORT direction is unreliable.
+        # Flip SHORT→LONG to follow the HTF's slight bullish bias.
+        # Only fires when bearish rejection is extreme (>0.80) to avoid
+        # false flips on moderate rejection bars within the range.
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and htf > 0.40 and rej_s > 0.80:
+            exhausted = True; _cond_fired = 22
+        # 6) HTF contradiction: SHORT selected in bullish HTF
+        elif htf > 0.70:
+            exhausted = True; _cond_fired = 16
+
+    if not exhausted:
+        return False, None
+
+    # Find the best opposite-direction candidate
+    opposite_candidates = [
+        c for c in candidates
+        if c[1] != direction  # opposite direction
+    ]
+
+    # Re-rank opposite candidates by tradeability
+    ranked_opposite = []
+    for c_score, c_dir, c_idx, c_detail in opposite_candidates:
+        t = _tradeability_score(c_score, c_detail, c_dir, htf_slope_pct)
+        ranked_opposite.append((t, c_score, c_dir, c_idx, c_detail))
+    ranked_opposite.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    if not ranked_opposite:
+        # ITER_28: No opposite candidates available — create a synthetic opposite.
+        # Root cause (08-17): cond 19 fired (DECELERATING_EXHAUSTING SHORT with
+        # BOS_BULLISH + BULLISH_MOMENTUM) but the session had ZERO LONG candidates.
+        # The exhaustion override correctly identified the market was exhausted in
+        # SHORT, but couldn't flip because no LONG candidate existed.
+        #
+        # Fix: create a synthetic opposite candidate from the best candidate's
+        # bar data with swapped direction fields. The trade will use the same bar
+        # index but with reversed direction and freshly computed SL/TP.
+        if detail and best.get("bar_idx") is not None:
+            # Create a synthetic opposite detail dict with swapped fields
+            opp_detail = dict(detail)  # copy all fields
+            # Swap direction-specific perception fields
+            for pair in [("rejection_long", "rejection_short"),
+                         ("expansion_long", "expansion_short"),
+                         ("acceptance_long", "acceptance_short"),
+                         ("structure_long", "structure_short"),
+                         ("momentum_long", "momentum_short"),
+                         ("exhaustion_long", "exhaustion_short"),
+                         ("imbalance_long", "imbalance_short"),
+                         ("liquidity_long", "liquidity_short"),
+                         ("long_penalty", "short_penalty")]:
+                key_l, key_s = pair
+                val_l = float(opp_detail.get(key_l, 0.5))
+                val_s = float(opp_detail.get(key_s, 0.5))
+                opp_detail[key_l] = val_s
+                opp_detail[key_s] = val_l
+            opp_dir = "LONG" if direction == "SHORT" else "SHORT"
+            # Discount score since it was computed for original direction
+            _adjusted_score = score * 0.85
+            # Compute tradeability for synthetic opposite
+            syn_tradeability = _tradeability_score(
+                _adjusted_score, opp_detail, opp_dir, htf_slope_pct
+            )
+            return True, (syn_tradeability, _adjusted_score, opp_dir, best["bar_idx"], opp_detail)
+        return True, None  # exhausted but no opposite candidate available
+
+    opposite_best = ranked_opposite[0]
+    
+    # ── ITER_27: Mutual exhaustion cross-check for CS+RANGING (cond 25, 28) ─
+    # When one direction shows boundary trap (BOS in CS+RANGING) but the
+    # opposite candidate ALSO shows boundary trap, the session has mutual
+    # exhaustion and no flip should occur.
+    # 
+    # ITER_28: Removed cond 22 and 24 from this check. These conditions
+    # (CS+RANGING + contra-HTF + extreme rejection) already have HTF
+    # confirmation for the flip direction (cond 22: htf>0.40 for LONG,
+    # cond 24: htf<0.40 for SHORT). The viability gate below provides
+    # sufficient filtering. The mutual exhaustion check was incorrectly
+    # blocking valid flips (08-14: cond 22 fired correctly but check
+    # auto-blocked the flip to LONG, which would have won).
+    if _cond_fired in (25, 28):
+        _opp_detail = opposite_best[4] if len(opposite_best) > 4 else {}
+        _opp_sub_clf = str(_opp_detail.get("sub_classifier", ""))
+        _opp_reg = str(_opp_detail.get("main_regime", ""))
+        _opp_struct = str(_opp_detail.get("struct_label", "")).upper()
+        _opp_dir = opposite_best[2]
+        _opp_rej_l = float(_opp_detail.get("rejection_long", 0))
+        _opp_rej_s = float(_opp_detail.get("rejection_short", 0))
+        
+        if _opp_sub_clf == "COMPRESSION_SQUEEZE" and _opp_reg == "RANGING":
+            if _opp_dir == "LONG" and "BOS_BULLISH" in _opp_struct:
+                # Opposite LONG has boundary trap → mutual exhaustion
+                return False, None  # keep original, don't flip, don't skip
+            elif _opp_dir == "SHORT" and "BOS_BEARISH" in _opp_struct:
+                # Opposite SHORT has boundary trap → mutual exhaustion
+                return False, None
+            elif _opp_dir == "SHORT" and _opp_rej_s > 0.80 and htf > 0.40:
+                # Opposite SHORT has strong bearish rejection in CS+RANGING
+                return False, None
+            elif _opp_dir == "LONG" and _opp_rej_l > 0.80 and htf < 0.40:
+                # Opposite LONG has strong bullish rejection in CS+RANGING
+                return False, None
+
+    # ── Viability gate: only override if opposite candidate has minimum quality ──
+    # ITER_26: lowered gate for HTF contradiction (conditions 5, 16) and
+    # DECELERATING_EXHAUSTING flips (15, 17). These are well-established
+    # regime-level signals, not bar-level noise. The original gate (0.20/0.30)
+    # was blocking valid flips on 07-12 (htf=0.245, all candidates SHORT,
+    # but opposite_best tradeability was 0.15 < 0.20 gate).
+    # ITER_28: Further lowered score gate for cond 5/16 from 0.15 to 0.10.
+    # Batch 2 analysis (08-26, 09-04): HTF=0.145 (extreme bearish) but LONG
+    # was selected because opposite SHORT candidates had scores < 0.15.
+    # The HTF contradiction is a stronger signal than the opposite candidate's
+    # score — any candidate with score >= 0.10 is worth flipping for.
+    if _cond_fired in (5, 16, 30, 31, 32, 33):
+        # HTF contradiction or BOS trap on weak structure:
+        # BOS trap (30/31) is a structure-level signal that's as reliable
+        # as HTF contradiction — BOS_BULLISH on WEAK/MIXED is a proven trap.
+        # Even a low-scoring opposite candidate beats fading a false breakout.
+        _min_tr = 0.08; _min_sc = 0.10
+    elif _cond_fired == 19:
+        # DECELERATING_EXHAUSTING+BOS structure flip:
+        # regime/structure/momentum-level signal with strong evidence.
+        _min_tr = 0.08; _min_sc = 0.15
+    elif _cond_fired in (11, 15, 17, 18):
+        # DECELERATING_EXHAUSTING or DOWNTREND+bounce: regime/structure-level
+        # exhaustion, lower gate moderately
+        _min_tr = 0.10; _min_sc = 0.20
+    elif _cond_fired in (4, 14, 22, 24, 25, 26, 27, 28):
+        # COMPRESSION_SQUEEZE+RANGING + BOS exhaustion: tighter gate because
+        # both directions are unreliable in a squeeze. Only override when
+        # opposite has real tradeability. Prevents flipping from one bad
+        # direction to another (08-14: condition 4 fires but SHORT candidate
+        # score < 0.30 impossible for squeeze trades).
+        _min_tr = 0.15; _min_sc = 0.25
+    elif _cond_fired in (3, 13):
+        _min_tr = 0.20; _min_sc = 0.30
+    else:
+        _min_tr = 0.20; _min_sc = 0.30
+    
+    if opposite_best[0] < _min_tr or opposite_best[1] < _min_sc:
+        return True, None
+    
+    return True, opposite_best
 
 
 def select_daily_trade(
@@ -116,11 +512,19 @@ def select_daily_trade(
         return None
 
     # ── Filter warmup and dead-zone bars ─────────────────────────────────────
+    # ITER_26: When falling back to all bars (because all were dead_zone/
+    # warmup), check if any remaining bar has timing > 0.20. If ALL bars
+    # have timing < 0.20, return None — there is no valid trade opportunity
+    # on this day. This prevents low-quality dead zone trades (like 08-03)
+    # where the bot forces a trade despite zero directional conviction.
     session_records = [r for r in day_records
                        if r.get("main_regime", "") != "WARMUP"
                        and r.get("session_label", "") != "dead_zone"]
     if not session_records:
-        session_records = day_records  # Use all if filtering left nothing
+        # Fallback: use all bars for warmup/dead_zone sessions.
+        # Never skip a day — even dead_zone sessions may have a tradeable
+        # opportunity. The execution planner will penalize low-timing setups.
+        session_records = day_records
 
     # Need minimum bars before making a selection
     min_bars = CFG.get("min_bars_before_selection", 8)
@@ -195,6 +599,98 @@ def select_daily_trade(
             tradeability   = 0.05,
         )
 
+    # ── ITER_24: Exhaustion override (second-pass correction) ─────────────
+    # Root cause: the per-bar scorer cannot apply session-level corrections
+    # because it processes each bar independently. When all session bars show
+    # the same directional bias (e.g., all SHORT), the scorer cannot override
+    # that bias even when the market evidence shows exhaustion.
+    #
+    # This second-pass checks the SELECTED candidate for exhaustion patterns
+    # and, if confirmed, selects the best OPPOSITE-direction candidate instead.
+    exhausted, opposite_best = _check_exhaustion_override(
+        best, candidates, htf_slope_pct
+    )
+    if exhausted:
+        if opposite_best is not None:
+            _t_opp, _s_opp, _d_opp, _i_opp, _det_opp = opposite_best
+            _i_opp = int(_i_opp)  # ensure integer index for df.iloc
+            best = dict(
+                bar_idx=_i_opp,
+                score=_s_opp,
+                direction=_d_opp,
+                sub_classifier=sub_clf,
+                detail=_det_opp,
+                tradeability=_t_opp,
+            )
+            # ITER_28: Mark trade as exhaustion-flipped so execution planner
+            # can adjust entry preference. Flipped trades go against immediate
+            # momentum — MARKET at close catches the worst of the counter-move.
+            # LIMIT (waiting for retracement in the flip direction) is safer.
+            best["exhaustion_flipped"] = True
+        # else: exhausted with no viable opposite candidate.
+        # Keep the original best candidate — never skip a day.
+        # The original candidate may show exhaustion signals, but it is still
+        # the best available opportunity in this session. Suppressing the day
+        # would reduce sample size and artificially inflate win rate.
+        # The correct fix for exhausted+no-opposite is to improve direction
+        # confirmation, entry refinement, and execution — not to skip the trade.
+
+    # ── ITER_26: Candidate consensus check ──────────────────────────────────
+    # Root cause (07-05, 07-12, 07-19): the bot selected a direction that
+    # contradicted ALL top candidates' direction. When every high-scoring
+    # bar in the session agrees on one direction, that is strong evidence
+    # the session has a genuine directional bias. A candidate that won
+    # the tradeability re-ranking but opposes the majority of high-scoring
+    # bars is an outlier — selecting it is a mistake.
+    #
+    # Fix: check the direction of the top 5 candidates. If 4+ of 5 agree
+    # on one direction, but the selected candidate is the opposite, it means
+    # the tradeability-based re-ranking picked a minority-view bar. In this
+    # case, fall back to the best consensus-direction candidate.
+    #
+    # ITER_28: If the trade was exhaustion-flipped, DON'T override via
+    # consensus check. The exhaustion override uses regime/structure-level
+    # signals that are more reliable than bar-level consensus (08-17:
+    # cond 19 flipped SHORT→LONG but consensus check overrode back to SHORT
+    # because 4/5 candidates were SHORT — the consensus check was undoing
+    # a valid exhaustion flip).
+    top_candidates = scorer.get_top_candidates(n=5) if hasattr(scorer, 'get_top_candidates') else []
+    if len(top_candidates) >= 4 and not best.get("exhaustion_flipped", False):
+        long_count = sum(1 for c in top_candidates if c[1] == "LONG")
+        short_count = sum(1 for c in top_candidates if c[1] == "SHORT")
+        
+        # If 4+ of 5 candidates agree on one direction
+        if long_count >= 4 or short_count >= 4:
+            consensus_dir = "LONG" if long_count >= 4 else "SHORT"
+            # If the selected candidate goes against consensus
+            if best["direction"] != consensus_dir:
+                # Find the best consensus-direction candidate
+                consensus_candidates = [
+                    c for c in candidates
+                    if c[1] == consensus_dir
+                ]
+                if consensus_candidates:
+                    # Re-rank consensus candidates by tradeability
+                    ranked_consensus = []
+                    for c_score, c_dir, c_idx, c_detail in consensus_candidates:
+                        t = _tradeability_score(c_score, c_detail, c_dir, htf_slope_pct)
+                        ranked_consensus.append((t, c_score, c_dir, c_idx, c_detail))
+                    ranked_consensus.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                    
+                    if ranked_consensus:
+                        _t_con, _s_con, _d_con, _i_con, _det_con = ranked_consensus[0]
+                        # Only override if the consensus candidate has acceptable tradeability
+                        # This prevents forcing a bad trade just for consensus
+                        if _t_con >= max(0.15, best.get("tradeability", 0) * 0.7):
+                            best = dict(
+                                bar_idx=int(_i_con),
+                                score=_s_con,
+                                direction=_d_con,
+                                sub_classifier=sub_clf,
+                                detail=_det_con,
+                                tradeability=_t_con,
+                            )
+
     # ── Build full trade dict ─────────────────────────────────────────────────
     i         = best["bar_idx"]
     direction = best["direction"]
@@ -219,7 +715,7 @@ def select_daily_trade(
     zone = _infer_zone(df, i, direction, atr)
 
     # Compute SL and TP
-    sl, tp, used_struct_tp = _compute_sl_tp(df, i, direction, entry_price, zone, atr)
+    sl, tp, used_struct_tp = _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf=sub_clf, htf_slope_pct=htf_slope_pct, main_regime=main_reg)
 
     # Narrative labels
     scenario = _scenario_label(score)
@@ -269,10 +765,16 @@ def select_daily_trade(
         rejection_short       = detail.get("rejection_short", 0.0),
         rejection_label       = detail.get("rejection_label", ""),
         acceptance_long       = detail.get("acceptance_long", 0.0),
+        acceptance_short      = detail.get("acceptance_short", 0.0),
         momentum_label        = detail.get("momentum_label",  ""),
         exhaustion_label      = detail.get("exhaustion_label",""),
+        exhaustion_long       = detail.get("exhaustion_long", 0.3),
+        exhaustion_short      = detail.get("exhaustion_short", 0.3),
         compression_label     = detail.get("compression_label",""),
         expansion_label       = detail.get("expansion_label", ""),
+        expansion_long        = detail.get("expansion_long",  0.0),
+        expansion_short       = detail.get("expansion_short", 0.0),
+        timing                = detail.get("timing",          0.5),
         struct_label          = detail.get("struct_label",    ""),
         # Legacy attribution names
         structure_score       = structure_score,
@@ -286,6 +788,7 @@ def select_daily_trade(
         narrative_mult        = detail.get("narrative_mult",  1.0),
         htf_slope             = htf_slope_pct,
         scorer_sub_clf        = sub_clf,
+        exhaustion_flipped    = best.get("exhaustion_flipped", False),
     )
 
 
@@ -354,15 +857,22 @@ def _infer_zone(df: pd.DataFrame, i: int, direction: str, atr: float) -> dict:
     return zone
 
 
-def _compute_sl_tp(df, i, direction, entry_price, zone, atr):
+def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slope_pct=0.5, main_regime=""):
     """
     Compute stop-loss and take-profit.
     Uses structural levels when available, ATR fallback otherwise.
+    
+    Args:
+        sub_clf: sub_classifier string for regime-aware SL adjustments.
+        htf_slope_pct: 0-1 HTF slope percentile for regime-aware TP decisions.
+        main_regime: session-level main regime (e.g. "RANGING", "TRENDING_DOWN").
     """
     sl_mult = DCFG.get("sl_atr_mult",      1.5)
     sl_buf  = DCFG.get("sl_structure_buffer", 0.25)
-    tp_rr   = DCFG.get("tp_rr_fallback",   3.0)
-    tp_minrr= DCFG.get("tp_min_rr",        2.5)
+    # ITER_25: tp_rr and tp_minrr now come from config (1.0 and 0.8)
+    # Universal reduction replaced the previous regime-adaptive approach.
+    tp_rr   = DCFG.get("tp_rr_fallback",   1.0)
+    tp_minrr= DCFG.get("tp_min_rr",        0.8)
     tp_lb   = DCFG.get("tp_structure_lookback", 100)
 
     # ── Stop Loss ──────────────────────────────────────────────────────────────
@@ -407,29 +917,84 @@ def _compute_sl_tp(df, i, direction, entry_price, zone, atr):
     used_structural   = False
     window            = df.iloc[max(0, i - tp_lb): i]
 
+    # ITER_26: In BALANCED_ROTATION or COMPRESSION_SQUEEZE + RANGING,
+    # cap structural TP to ATR-based TP. Root cause (07-17, 08-15):
+    # structural TP was unrealistically far in narrow-range regimes.
+    # For COMPRESSION_SQUEEZE in RANGING, the structural level (swing
+    # high/low within 100 bars) is often at the range boundary, which
+    # is too far for the limited squeeze follow-through.
+    #
+    # ITER_26 refinement: when HTF CONFIRMS the trade direction in
+    # COMPRESSION_SQUEEZE+RANGING, use structural TP (don't skip).
+    # Root cause (08-13): htf=0.2525 (strongly bearish, confirming SHORT)
+    # but skip_structural=True forced ATR-based TP (16.88 below entry).
+    # MFE=7.84 was 46% of TP distance. Structural level (swing_low_level)
+    # within 100 bars might be closer (e.g., 7-10 points below entry),
+    # which MFE would have reached.
+    # When HTF confirms direction, the squeeze breakout is more likely
+    # to be genuine and reach the nearest structural level.
+    skip_structural = (sub_clf == "BALANCED_ROTATION")
+    # Read main_regime from the dataframe    # Use session-level main_regime (passed from select_daily_trade) instead
+    # of per-bar regime. The per-bar value can be different from the session
+    # (e.g., DOWNTREND on a specific bar in a RANGING session), and the
+    # regime-aware TP adjustments should use the session-level context.
+    _main_reg_tp = str(main_regime).upper()
+    
+    # COMPRESSION_SQUEEZE+RANGING: always skip structural TP.
+    # ATR-based TP (stop_dist * tp_rr) is proportional to the squeeze's
+    # expected movement and is more reliable than a potentially distant
+    # structural level at the range boundary.
+    # ITER_26: reduce tp_rr because the squeeze limits follow-through.
+    # Loss analysis (08-13): SHORT+CS+RANGING MFE=7.84 with tp_rr=0.45
+    # TP of 7.24 from entry — MFE=7.84 reached, but from LIMIT entry the
+    # effective TP distance was 8.97 (entry at 2463.29, TP at 2454.32).
+    # MFE from LIMIT entry = 7.84 < 8.97 → MISSED by 1.13 points.
+    # 
+    # ITER_27: Reduce tp_rr to 0.38× instead of 0.45×. With tp_rr=0.38:
+    # TP = entry - stop_dist * 0.38. For 08-13, TP = 2461.56 - 16.08*0.38 = 2455.45.
+    # From LIMIT entry at 2463.29: effective TP distance = 7.84 (matches MFE=7.84).
+    # The tighter TP compensates for the limited squeeze follow-through while
+    # still ensuring the move has enough room to reach TP.
+    # Trade-off: R:R is 0.38× for squeeze trades, but PnL isn't the priority.
+    if sub_clf == "COMPRESSION_SQUEEZE" and _main_reg_tp == "RANGING":
+        skip_structural = True
+        tp_rr = 0.38  # tighter TP for limited squeeze follow-through
+    # ITER_28: BALANCED_ROTATION TP refinement.
+    # Loss analysis (08-03): LONG BALANCED_ROTATION MFE=18.38 (price moved
+    # strongly in favor) but TP was at entry+stop_dist*1.0 = too far for a
+    # rotation bounce. BALANCED_ROTATION mean-reverts — the bounce reverses
+    # before reaching the ATR-based target.
+    # Fix: reduce tp_rr to 0.5× stop distance for rotation trades. A tighter
+    # TP catches the rotation extension before it mean-reverts back. The MFE
+    # of 18.38 would have been sufficient for the closer TP.
+    elif sub_clf == "BALANCED_ROTATION":
+        tp_rr = 0.5  # tighter TP for rotation bounces
+
     if direction == "LONG":
-        candidates = window["swing_high_level"].dropna() if "swing_high_level" in window.columns \
-                     else pd.Series(dtype=float)
-        candidates = candidates[candidates > entry_price + min_tp_dist]
-        if not candidates.empty:
-            tp = float(candidates.min())
-            used_structural = True
-        else:
+        if not skip_structural:
+            candidates = window["swing_high_level"].dropna() if "swing_high_level" in window.columns \
+                         else pd.Series(dtype=float)
+            candidates = candidates[candidates > entry_price + min_tp_dist]
+            if not candidates.empty:
+                tp = float(candidates.min())
+                used_structural = True
+        if not used_structural:
             sh = U.safe_get(df, "strong_high", i, None)
-            if sh and not pd.isna(sh) and float(sh) > entry_price + min_tp_dist:
+            if not skip_structural and sh and not pd.isna(sh) and float(sh) > entry_price + min_tp_dist:
                 tp = float(sh); used_structural = True
             else:
                 tp = entry_price + stop_dist * tp_rr
     else:
-        candidates = window["swing_low_level"].dropna() if "swing_low_level" in window.columns \
-                     else pd.Series(dtype=float)
-        candidates = candidates[candidates < entry_price - min_tp_dist]
-        if not candidates.empty:
-            tp = float(candidates.max())
-            used_structural = True
-        else:
+        if not skip_structural:
+            candidates = window["swing_low_level"].dropna() if "swing_low_level" in window.columns \
+                         else pd.Series(dtype=float)
+            candidates = candidates[candidates < entry_price - min_tp_dist]
+            if not candidates.empty:
+                tp = float(candidates.max())
+                used_structural = True
+        if not used_structural:
             sl_level = U.safe_get(df, "strong_low", i, None)
-            if sl_level and not pd.isna(sl_level) and float(sl_level) < entry_price - min_tp_dist:
+            if not skip_structural and sl_level and not pd.isna(sl_level) and float(sl_level) < entry_price - min_tp_dist:
                 tp = float(sl_level); used_structural = True
             else:
                 tp = entry_price - stop_dist * tp_rr

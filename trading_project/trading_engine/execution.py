@@ -135,6 +135,58 @@ class ExecutionPlanner:
         m_score = self._score_market(trade, df, i, atr, r_prob, c_prob)
         s_score = self._score_stop(trade, df, i, atr, r_prob, c_prob)
 
+        # ── ITER_26: Dead zone execution penalty (timing < 0.20) ───────────────
+        # Root cause (08-03, 08-17): trades taken in dead_zone sessions with
+        # timing=0.1. Dead zones have no directional conviction — price moves
+        # are noise. The session filter tries to exclude dead_zone bars but
+        # when ALL bars in a session are dead_zone, the fallback activates and
+        # includes them. This penalty catches the remaining dead_zone trades.
+        #
+        # When timing is below 0.20, reduce all execution scores significantly
+        # to make the trade likely UNFILLED or MISSED. This does NOT suppress
+        # the setup — it reduces execution confidence in low-timing environments.
+        _timing_plan = trade.get("timing", 0.5)
+        if _timing_plan < 0.20:
+            # ITER_28: Refine dead zone execution - prefer STOP (confirmation)
+            # over LIMIT (bounce) and MARKET (immediate). In dead zones,
+            # price moves are noise - STOP requires breakout confirmation
+            # before entry, making it the safest choice.
+            l_score *= 0.10  # LIMIT: no bounce to expect in dead zone
+            m_score *= 0.15  # MARKET: enters at noise price
+            s_score *= 0.45  # STOP: requires confirmation, best in dead zone
+
+        # ── ITER_26: BALANCED_ROTATION + weak structure penalty removed ───────
+        # The 0.35x score penalty was dead code: the backtest picks max(scores)
+        # and has no minimum execution score threshold, so the trade still fills
+        # with the highest-score type. The real fix for BALANCED_ROTATION + weak
+        # structure trades is addressed in _compute_sl_tp (opportunity.py) where
+        # structural TP is capped to ATR-based TP to prevent unrealistic targets
+        # in narrow-range regimes.
+
+        # ── ITER_28: Exhaustion-flipped trade LIMIT preference ────────────────
+        # When a trade is flipped via exhaustion override (direction changed from
+        # original best to opposite), the immediate momentum is AGAINST the trade.
+        # MARKET at close catches the worst of the counter-move (08-14: flipped
+        # SHORT→LONG, MARKET entered at 2477.65, price continued up but SL hit).
+        # LIMIT waiting for a retracement in the flip direction gives a better
+        # structural entry and more room for the trade to develop.
+        if trade.get("exhaustion_flipped", False):
+            l_score *= 1.50  # boost LIMIT - wait for retracement in flip direction
+            m_score *= 0.50  # reduce MARKET - entering at close catches counter-move
+
+        # ── ITER_28: Minimum confidence threshold ───────────────────────────
+        # When all execution scores are very low (<0.02), force STOP entry.
+        # STOP requires breakout confirmation before entering — in low-confidence
+        # markets (dead zone, exhausted regime, no opposite candidate), STOP is
+        # likely to go unfilled ($0) rather than executing a bad trade.
+        # Loss analysis (08-17): LIMIT=0.0158, MARKET=0.0001, STOP=0.0000.
+        # No execution method had confidence — trade should not have entered.
+        _max_score = max(l_score, m_score, s_score)
+        if _max_score < 0.02:
+            l_score = 0.0
+            m_score = 0.0
+            s_score = 0.025  # force STOP (just above threshold, unlikely to fill)
+
         # ── 3. Select winner ──────────────────────────────────────────────────
         scores  = {"LIMIT": l_score, "MARKET": m_score, "STOP": s_score}
         best    = max(scores, key=scores.get)
@@ -292,6 +344,68 @@ class ExecutionPlanner:
         factors.append(f"bos_active={bos_active}")
         components.append(("struct_maturity", struct_ret_score, 0.08))
 
+        # ── Factor 11: COMPRESSION_SQUEEZE breakout override ──────────────────
+        # ITER_26: In COMPRESSION_SQUEEZE regime, a large bar with strong
+        # directional body is a BREAKOUT from the squeeze, not an extension.
+        # The standard retracement estimation sees high displacement (large bar)
+        # and assumes extension → retracement likely. But in a squeeze breakout,
+        # the bar is releasing accumulated energy, not extending beyond normal.
+        # Reduce retracement probability significantly in this case.
+        sub_clf_factor = trade.get("sub_classifier", "")
+        squeeze_breakout = (
+            sub_clf_factor == "COMPRESSION_SQUEEZE"
+            and bos_active
+            and g("body_ratio", 0.5) > 0.40  # meaningful body (not just wick)
+        )
+        if squeeze_breakout:
+            # Squeeze breakout = low retracement probability
+            factors.append(f"squeeze_breakout=1.0")
+            components.append(("squeeze_breakout", 0.10, 0.25))  # very low retracement in breakout
+        
+        # ── Factor 12: BALANCED_ROTATION rejection at boundary ─────────────────
+        # ITER_26: In BALANCED_ROTATION, strong rejection at a range boundary
+        # should NOT generate high retracement probability — the rejection IS
+        # the expected move, not an extension that needs retracement.
+        rejection_label = str(trade.get("rejection_label", "")).upper()
+        boundary_rejection = (
+            sub_clf_factor == "BALANCED_ROTATION"
+            and ("STRONG_BULLISH" in rejection_label or "STRONG_BEARISH" in rejection_label)
+            and (g("price_pos_50", 0.5) > 0.80 or g("price_pos_50", 0.5) < 0.20)
+        )
+        if boundary_rejection:
+            factors.append(f"boundary_rejection=1.0")
+            components.append(("boundary_rejection", 0.20, 0.12))  # low retracement at boundary
+
+        # ── ITER_27: COMPRESSION_SQUEEZE+RANGING retracement boost (REFINED) ─
+        # REFINED from ITER_26: The cs_ranging_retrace factor is kept but now
+        # requires HTF to STRONGLY confirm the direction (HTF < 0.30 for SHORT).
+        # 
+        # Root cause (08-13): SHORT selected in CS+RANGING with HTF=0.25 (bearish),
+        # LIQ_L=1.000 (massive buy liquidity at range low). The squeeze was at the
+        # range LOW where buying support is strong. LIMIT entry (waiting for a bounce
+        # to sell higher) was CORRECT because the squeeze first bounces off support
+        # before continuing in the HTF direction. MARKET entry at the close entered
+        # AT the support level, giving no room for the bounce.
+        # 
+        # When HTF strongly confirms SHORT (< 0.30) and the squeeze is at the range
+        # low (LIQ_L > LIQ_S), LIMIT is better because:
+        # 1. It catches the bounce to sell at a higher price
+        # 2. The bounce means the squeeze first reverses to the boundary
+        # 3. After the bounce, the HTF-direction move continues
+        _sub_clf_sq = str(trade.get("sub_classifier", ""))
+        _main_reg_sq = str(trade.get("main_regime", ""))
+        _dir_sq = str(trade.get("direction", "LONG"))
+        _htf_sq = float(trade.get("htf_slope", 0.5))
+        if (_sub_clf_sq == "COMPRESSION_SQUEEZE" and _main_reg_sq == "RANGING"
+            and _dir_sq == "SHORT" and _htf_sq < 0.30):
+            factors.append(f"cs_ranging_retrace=1.0")
+            # Value=0.65 (moderate retracement, not 0.80): still expects bounce
+            # but lower than the original 0.80 because HTF strongly confirms
+            # the direction — the bounce is shallow, not a full reversal.
+            # Weight=0.12: enough to tip the balance toward LIMIT but won't
+            # override a strong C_PROB signal.
+            components.append(("cs_ranging_retrace", 0.65, 0.12))
+
         # ── Weighted combination ───────────────────────────────────────────────
         total_w = sum(w for _, _, w in components)
         r_prob  = sum(v * w for _, v, w in components) / max(total_w, 1e-6)
@@ -430,6 +544,13 @@ class ExecutionPlanner:
                 pressure += 0.10
             if c_prob < r_prob + 0.05 and r_prob > 0.55:
                 pressure += 0.10
+            # ── ITER_23: Extreme rejection mismatch (LONG direction) ─────────
+            # Symmetric check: when bearish rejection is extremely strong on weak
+            # structure, LONG direction faces headwinds.
+            if location < 0.35 and ("WEAK" in struct_label or "MIXED" in struct_label):
+                opp_rej = float(trade.get("rejection_short", 0.0))
+                if opp_rej > 0.80:
+                    pressure += 0.25
         else:
             if "BULLISH_REJECTION" in rejection_lbl:
                 pressure += 0.35
@@ -447,6 +568,14 @@ class ExecutionPlanner:
                 pressure += 0.10
             if c_prob < r_prob + 0.05 and r_prob > 0.55:
                 pressure += 0.10
+            # ── ITER_23: Extreme rejection mismatch (SHORT direction) ───────
+            # If rejection in the OPPOSITE direction is extremely strong (>0.80)
+            # while the structure is weak/mixed, the rejection is a definitive
+            # auction failure signal that should increase conflict pressure.
+            if location < 0.35 and ("WEAK" in struct_label or "MIXED" in struct_label):
+                opp_rej = float(trade.get("rejection_long", 0.0))
+                if opp_rej > 0.80:
+                    pressure += 0.25
 
         return float(np.clip(pressure, 0.0, 1.0))
 
@@ -532,6 +661,18 @@ class ExecutionPlanner:
 
         supportive_confirmation = self._supportive_confirmation(trade, direction, conflict_pressure)
 
+        # ── ITER_28: Dead zone BR LIMIT penalty ────────────────────────────
+        # Loss analysis (08-03): BALANCED_ROTATION with timing=0.1 (dead zone).
+        # The LIMIT waited for a deep retracement (entry at 2440.13 vs close at
+        # 2442.68 = 2.55 below close). In dead zones, price moves are noise and
+        # retracement expectations are unreliable.
+        # Fix: halve the base (r_prob) contribution to LIMIT for BR+dead zone.
+        # Placed BEFORE score calculation to ensure it takes effect.
+        _sub_clf_br = trade.get("sub_classifier", "")
+        _timing_br = float(trade.get("timing", 0.5))
+        if _sub_clf_br == "BALANCED_ROTATION" and _timing_br < 0.20:
+            base *= 0.50  # halve r_prob contribution in dead zone BR
+
         score = 0.4 * base + 0.2 * continuation_penalty + 0.15 * r_improvement \
                 + 0.15 * fvg_bonus + 0.10 * fade_bonus
 
@@ -612,8 +753,24 @@ class ExecutionPlanner:
         # For COMPRESSION_SQUEEZE, the worst losses are often MARKET timing losses
         # where the setup is extended and retrace is still expected. Give LIMIT a
         # stronger relative chance on high r_prob / weak continuation cases.
-        if sub_clf_exec == "COMPRESSION_SQUEEZE" and r_prob > 0.58 and c_prob < r_prob + 0.08:
-            score *= 1.25
+        # ITER_26: Reverted COMPRESSION_SQUEEZE LIMIT boost. Loss analysis 07-05
+        # and 07-22: COMPRESSION_SQUEEZE + RANGING with LIMIT entry filled, but
+        # the squeeze does not retrace — it breaks. In a COMPRESSION_SQUEEZE,
+        # expecting retracement (r_prob > c_prob) actually means the squeeze is
+        # expected to resolve OPPOSITE to the trade direction. LIMIT waiting for
+        # a bounce catches the dead-cat bounce before the real squeeze break.
+        # MARKET entry at the squeeze break direction is superior.
+        # Removed the 1.25 boost and replaced with a penalty:
+        # ITER_27: Reduced penalty from 0.50→0.75. The old 0.50x penalty was too harsh —
+        # it cut LIMIT score in half whenever r_prob > c_prob in CS, causing MARKET to
+        # win even when LIMIT was the better entry. Full backtest showed LIMIT fill rate
+        # dropped from 74% to 63% and missed trades doubled (30→67). The softer penalty
+        # still discourages LIMIT when continuation dominates, but doesn't crush it.
+        if sub_clf_exec == "COMPRESSION_SQUEEZE" and r_prob > c_prob:
+            # Retracement dominance in a squeeze is a warning
+            score *= 0.75
+        elif sub_clf_exec == "COMPRESSION_SQUEEZE" and r_prob > 0.58 and c_prob < r_prob + 0.08:
+            score *= 0.80
 
         # Limit should be more conservative on TRENDING A pullbacks if
         # continuation only marginally exceeds retracement.
@@ -645,17 +802,73 @@ class ExecutionPlanner:
 
         # Sweep+reclaim: price already showed its hand — waiting for a retracement is
         # dangerous because the move has already started. MARKET or STOP is better.
+        # ITER_25: Sweep+reclaim penalty kept at original levels. Analysis showed
+        # MARKET entry after sweep+reclaim actually lost MORE (07-12: -1.03 vs -0.13
+        # LIMIT; 07-15: -2.68 vs -0.56 LIMIT). Despite the sweep, entering at bar
+        # close (MARKET) caught the worst price when the sweep was in the opposite
+        # direction to the trade. LIMIT's patience was correct in principle.
         if trade.get("sweep_reclaim", False):
             if sub_clf_exec == "COMPRESSION_SQUEEZE":
                 score *= 0.50
             elif sub_clf_exec == "TRENDING" and r_prob > 0.58 and c_prob < r_prob + 0.12:
-                # In TRENDING, sweep_reclaim can still be followed by a healthy
-                # pullback. Don't cripple LIMIT as severely when retracement is the
-                # stronger near-term thesis.
                 score *= 0.55
             else:
                 score *= 0.25
 
+        # ── ITER_22/24: Expansion extreme LIMIT penalty ──────────────────────
+        # Loss analysis 2024-07-12: EXP_S=0.995 (99.5th percentile bearish expansion).
+        # Entering SHORT LIMIT on a bar with near-maximal expansion means the bearish
+        # move has ALREADY happened. The LIMIT order waits for a bounce (to sell higher),
+        # but after extreme expansion, that bounce becomes a deep retracement that
+        # hits the SL before the continuation resumes.
+        #
+        # Solution: penalise LIMIT when expansion in the trade direction is extremely
+        # high. The bar has already made its move — waiting for a retracement to
+        # enter at a better price catches the worst of the counter-trend bounce.
+        if direction == "LONG":
+            exp_limit = float(trade.get("expansion_long", 0.0))
+        else:
+            exp_limit = float(trade.get("expansion_short", 0.0))
+        if exp_limit > 0.95 and c_prob < r_prob + 0.10:
+            # Extreme expansion + no strong continuation edge = entering the
+            # retracement bounce catches the worst of the counter-trend move.
+            # Exception: if continuation is clearly dominant (c_prob >= r_prob+0.10),
+            # the extreme expansion was justified momentum, and the LIMIT entry
+            # at the bounce is a valid pullback entry.
+            score *= 0.15   # extreme expansion = entry catches deep retracement
+        elif exp_limit > 0.85 and c_prob < r_prob + 0.10:
+            score *= 0.30   # strong expansion + weak continuation = bad limit entry
+        elif exp_limit > 0.75 and c_prob < r_prob:
+            score *= 0.50   # moderate expansion with retracement dominant
+
+        # ── ITER_24: Tight-stop LIMIT penalty ────────────────────────────────
+        # Loss analysis 2024-07-15: stop was only 0.88 points (~0.08 ATR).
+        # LIMIT entry enters closer to the stop because it waits for a retrace.
+        # This means the effective stop distance becomes even smaller for LIMIT
+        # than for MARKET. When the stop is already extremely tight, LIMIT makes
+        # it worse and almost guarantees SL.
+        entry_px_lim = trade.get("entry_price", 0.0)
+        sl_px_lim = trade.get("stop_loss", 0.0)
+        if entry_px_lim > 0 and sl_px_lim > 0:
+            stop_dist_lim = abs(entry_px_lim - sl_px_lim)
+            stop_atr_ratio_lim = stop_dist_lim / max(atr, 0.1)
+            if stop_atr_ratio_lim < 0.60:
+                score *= 0.15  # extremely tight stop (<0.6 ATR) — LIMIT enters even closer
+
+        # ── ITER_28: Dead zone BR LIMIT penalty ────────────────────────────
+        # Loss analysis (08-03): BALANCED_ROTATION with timing=0.1 (dead zone).
+        # The LIMIT waited for a deep retracement (entry at 2440.13 vs close at
+        # 2442.68 = 2.55 below close). In dead zones, price moves are noise and
+        # retracement expectations are unreliable. The deep LIMIT entry means the
+        # bounce needs to travel further to reach TP (MFE=18.38 from LIMIT entry,
+        # TP=2458.88, just 0.37 short).
+        # Fix: when BR has low timing (<0.20), halve the base (r_prob) contribution
+        # to LIMIT score, making LIMIT less attractive in noisy dead zones.
+        _sub_clf_br = trade.get("sub_classifier", "")
+        _timing_br = float(trade.get("timing", 0.5))
+        if _sub_clf_br == "BALANCED_ROTATION" and _timing_br < 0.20:
+            base *= 0.50  # halve r_prob contribution in dead zone BR
+        
         # ITER_05: r_prob gate — LIMIT should only appear when retracement is
         # genuinely expected. Currently r_prob averages ~0.58 across all trades,
         # which means almost every bar looks mildly retraceable. This produces LIMIT
@@ -668,22 +881,55 @@ class ExecutionPlanner:
         #
         # This does not eliminate LIMIT — it reserves it for bars where the market
         # has genuinely extended and a pullback is the most probable next move.
-        r_gate = float(np.clip((r_prob - 0.45) / 0.27, 0.0, 1.0))
+        #
+        # ── ITER_22: relax r_gate when r_prob > c_prob ────────────────────────
+        # Loss analysis 2024-07-22: r_prob=0.4706, c_prob=0.3512. Retracement is
+        # the dominant expectation (r_prob > c_prob), so LIMIT should be the preferred
+        # execution type. But the standard r_gate (threshold=0.45) gave r_gate=0.076
+        # because r_prob was only barely above 0.45. This crushed LIMIT's score,
+        # causing MARKET to win despite retracement being the dominant expectation.
+        # Fix: when retracement is genuinely the higher-probability scenario
+        # (r_prob > c_prob), use a softer gate with a lower threshold.
+        if r_prob > c_prob + 0.05:
+            # Retracement is clearly dominant — use softer gate
+            r_gate = float(np.clip((r_prob - 0.35) / 0.30, 0.0, 1.0))
+        else:
+            r_gate = float(np.clip((r_prob - 0.45) / 0.27, 0.0, 1.0))
         # Keep LIMIT alive in strong contradiction cases even when r_prob is only
         # moderately above the gate threshold. These are the setups where the bot
         # should wait for a cleaner pullback rather than chase with MARKET.
         location_adj = float(trade.get("location_score", 50.0)) / 100.0
         if conflict_pressure > 0.60 and location_adj < 0.35:
             r_gate = max(r_gate, 0.25)
-        # Boost LIMIT for cases where historical analysis shows MARKET entries
-        # are entering too early (dir-right losses) for CS/BR/ACCELERATING
+        # ── ITER_27: Reduced LIMIT boost for CS/BR/ACCELERATING with contra-HTF ─
+        # Root cause (08-14): The 1.9x CS LIMIT boost was overriding market
+        # probability estimates. On 08-14: C_PROB=0.65 > R_PROB=0.54 (continuation
+        # expected), yet the 1.9x boost pushed LIMIT over MARKET.
+        # 
+        # Fix: Reduce boost from 1.9x to 1.15x. This is a gentle nudge toward
+        # LIMIT when HTF contradicts the trade direction, but it no longer
+        # overrides the core probability signal.
+        # 
+        # When continuation probability exceeds retracement probability in a
+        # COMPRESSION_SQUEEZE, the squeeze is resolving immediately in the
+        # breakout direction. Waiting for a retracement is incorrect because
+        # the compressed range has no room for a meaningful pullback.
         sub_clf_exec = trade.get("sub_classifier", "")
         htf_exec = float(trade.get("htf_slope", 0.5))
         if sub_clf_exec in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION", "ACCELERATING"):
-            # stronger HTF-based boost for COMPRESSION_SQUEEZE; slightly wider HTF window
-            if (direction == "LONG" and htf_exec < 0.45) or (direction == "SHORT" and htf_exec > 0.55):
-                boost = 1.9 if sub_clf_exec == "COMPRESSION_SQUEEZE" else 1.3
-                score *= boost
+            # Only boost LIMIT when R_PROB > C_PROB (retracement genuinely expected)
+            # When C_PROB > R_PROB, continuation is the higher-probability outcome,
+            # so LIMIT (waiting for retracement) should NOT be boosted.
+            # ITER_27: Slightly increased boost from 1.15→1.30 for CS, 1.10→1.20 for BR/ACC.
+            # Old 1.15x was too weak — LIMIT couldn't compete with MARKET even when
+            # retracement was genuinely expected. Full backtest showed LIMIT market share
+            # dropped from 74% to 63%, causing more missed trades and lower capture rate.
+            # The 1.30x boost is still far below the original 1.9x which caused ITER_26's
+            # over-boosting problem, but gives LIMIT a fair chance in contra-HTF scenarios.
+            if r_prob > c_prob:
+                if (direction == "LONG" and htf_exec < 0.45) or (direction == "SHORT" and htf_exec > 0.55):
+                    boost = 1.30 if sub_clf_exec == "COMPRESSION_SQUEEZE" else 1.20
+                    score *= boost
 
         # For COMPRESSION_SQUEEZE Tier-B cases, the current gate is too strict:
         # many low-risk retracement entries still outperform MARKET when the
@@ -737,12 +983,45 @@ class ExecutionPlanner:
         score = 0.4 * base + 0.25 * sweep_bonus + 0.15 * bos_bonus \
                 + 0.20 * time_pressure - 0.20 * ret_penalty
 
+        # ── ITER_22: Apply timing/expansion penalties BEFORE supportive_confirmation
+        # early return. Old code returned 0.95 immediately when supportive +
+        # continuation edge, bypassing all penalties below.
+        # Loss analysis 2024-07-20: timing=0.100 (dead zone) but score returned 0.95
+        # because early return fired before timing penalty could apply.
+        timing_mkt = float(trade.get("timing", 0.5))
+        if timing_mkt < 0.20:
+            timing_penalty = 0.15
+        elif timing_mkt < 0.30 and c_prob < r_prob + 0.10:
+            timing_penalty = 0.35
+        elif timing_mkt < 0.35 and c_prob < r_prob:
+            timing_penalty = 0.50
+        else:
+            timing_penalty = 1.0
+
+        if trade["direction"] == "LONG":
+            expansion_mkt = float(trade.get("expansion_long", 0.0))
+        else:
+            expansion_mkt = float(trade.get("expansion_short", 0.0))
+        if expansion_mkt > 0.90:
+            expansion_penalty = 0.20
+        elif expansion_mkt > 0.80 and c_prob < r_prob + 0.12:
+            expansion_penalty = 0.40
+        elif expansion_mkt > 0.70 and c_prob < r_prob:
+            expansion_penalty = 0.55
+        else:
+            expansion_penalty = 1.0
+
+        # Pre-apply timing and expansion penalties so they cannot be bypassed
+        score *= timing_penalty * expansion_penalty
+
         supportive_confirmation = self._supportive_confirmation(trade, trade["direction"], conflict_pressure)
         # Acceptance is not sufficient to chase a move.  MARKET is only the
         # high-conviction choice when its immediate-continuation estimate also
         # beats the expected pullback by a meaningful margin; otherwise the
         # same accepted setup should wait for its better location.
-        if supportive_confirmation and c_prob >= r_prob + 0.08:
+        # Also require that timing is reasonable (>0.20) and expansion is not
+        # extreme (<0.80) for the early-return high-conviction path.
+        if supportive_confirmation and c_prob >= r_prob + 0.08 and timing_mkt >= 0.20 and expansion_mkt < 0.80:
             return float(np.clip(0.95, 0.0, 1.0))
 
         if conflict_pressure > 0.0:
@@ -809,25 +1088,56 @@ class ExecutionPlanner:
         # Root cause: many MARKET entries in COMPRESSION_SQUEEZE/BALANCED_ROTATION
         # with contra-HTF result in MAE> MFE (entered too early). Prefer LIMIT.
         _htf_mkt = float(trade.get("htf_slope", 0.5))
+        struct_label_mkt = str(trade.get("struct_label", "")).upper()
+        body_r_mkt = float(trade.get("body_ratio", 0.5))
+        # ITER_26: Detect genuine squeeze breakout — BOS in trade direction with
+        # meaningful body. When a COMPRESSION_SQUEEZE has a real BOS breakout,
+        # MARKET should NOT be penalized as heavily because the squeeze is releasing.
+        is_genuine_squeeze_breakout = (
+            _sub_clf_mkt == "COMPRESSION_SQUEEZE"
+            and (
+                (trade["direction"] == "LONG" and "BOS_BULLISH" in struct_label_mkt) or
+                (trade["direction"] == "SHORT" and "BOS_BEARISH" in struct_label_mkt)
+            )
+            and body_r_mkt > 0.35  # meaningful body confirms real breakout
+        )
+        
         if _sub_clf_mkt in ("COMPRESSION_SQUEEZE", "BALANCED_ROTATION"):
             # Require a clearer continuation edge for MARKET on COMPRESSION_SQUEEZE:
             # MARKET only allowed when continuation exceeds retracement by >= 0.10
             try:
                 if _sub_clf_mkt == "COMPRESSION_SQUEEZE":
-                    if c_prob < r_prob + 0.10:
-                        score *= 0.25 if r_prob > 0.55 else 0.35
-                    if r_prob > 0.55 and c_prob < r_prob + 0.15:
-                        score *= 0.50
-                    if trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and \
-                       ("WEAK" in trade.get("struct_label", "") or "MIXED" in trade.get("struct_label", "")) and c_prob < 0.65:
-                        score *= 0.15
+                    if is_genuine_squeeze_breakout:
+                        # Genuine squeeze breakout in correct direction — 
+                        # DIRECTLY BOOST MARKET score instead of just reducing penalty
+                        # The breakout needs immediate entry, not patience
+                        score *= 1.50  # ITER_26: Direct boost for genuine breakout
+                        if c_prob < r_prob + 0.05:
+                            score *= 0.80
+                        elif c_prob < r_prob + 0.15:
+                            score *= 0.85
+                    else:
+                        if c_prob < r_prob + 0.10:
+                            score *= 0.25 if r_prob > 0.55 else 0.35
+                        if r_prob > 0.55 and c_prob < r_prob + 0.15:
+                            score *= 0.50
+                        if trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and \
+                           ("WEAK" in trade.get("struct_label", "") or "MIXED" in trade.get("struct_label", "")) and c_prob < 0.65:
+                            score *= 0.15
                 else:
                     if (trade.get("direction") == "LONG" and _htf_mkt < 0.40) or \
                        (trade.get("direction") == "SHORT" and _htf_mkt > 0.60):
                         score *= 0.45
                 # additional penalty when retracement probability strongly favors waiting
-                if _sub_clf_mkt == "COMPRESSION_SQUEEZE" and r_prob > 0.55 and c_prob < 0.72:
-                    score *= 0.55
+                if _sub_clf_mkt == "COMPRESSION_SQUEEZE":
+                    if is_genuine_squeeze_breakout:
+                        # For genuine breakouts, the high r_prob is misleading
+                        # The squeeze is breaking, not retracing
+                        if r_prob > 0.55 and c_prob < 0.72:
+                            score *= 0.85  # mild penalty instead of 0.55
+                    else:
+                        if r_prob > 0.55 and c_prob < 0.72:
+                            score *= 0.55
                 if _sub_clf_mkt == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and trade.get("sweep_reclaim", False) and c_prob < r_prob + 0.20:
                     score *= 0.25
             except Exception:
@@ -835,6 +1145,51 @@ class ExecutionPlanner:
 
         if _sub_clf_mkt == "TRENDING" and trade.get("setup_tier") == "A" and c_prob > r_prob + 0.05:
             score += 0.08
+
+        # ── ITER_21/22: Weak timing and expansion penalties already applied
+        # pre-emptively above (before supportive_confirmation early return).
+        # These duplicate lines are removed to avoid double-applying.
+        # See the pre-emptive block above for the current implementation.
+
+        # ── ITER_23: Tight stop MARKET penalty ─────────────────────────────
+        # Loss analysis 2024-07-17: stop was only 1.35 points from entry
+        # (~0.55 ATR). A stop this tight gets hit by normal intra-bar noise.
+        # MARKET enters at the close and the tight stop almost guarantees a SL.
+        # Prefer LIMIT (wait for better price, wider effective stop).
+        # Only the extreme tier (< 0.60 ATR) is kept — the moderate tier
+        # (< 0.75 ATR) was catching 2024-07-15 (~0.65 ATR won't fix check)
+        # which was a correctly traded LONG MARKET TP.
+        entry_px = trade.get("entry_price", 0.0)
+        sl_px = trade.get("stop_loss", 0.0)
+        if entry_px > 0 and sl_px > 0:
+            stop_dist_mkt = abs(entry_px - sl_px)
+            stop_atr_ratio = stop_dist_mkt / max(atr, 0.1)
+            if stop_atr_ratio < 0.60:
+                score *= 0.10  # extremely tight stop (<0.6 ATR) — MARKET likely stopped out
+
+        # ── ITER_24: Rejection/close mismatch MARKET penalty ────────────────
+        # Loss analysis 2024-07-23: rej_long=0.715 (STRONG_BULLISH_REJECTION)
+        # but acc_short=0.505 (bearish close). The bar rejected higher but closed
+        # bearish — a failed rally. MARKET entered at the bearish close price,
+        # locking in the worst entry of a contested bar.
+        #
+        # When the bar's rejection and close-acceptance disagree (bullish rejection
+        # but bearish close, or vice versa), MARKET entry at the close is entering
+        # against the rejection evidence. Prefer LIMIT to wait for a cleaner bar.
+        _dir_mkt = trade["direction"]
+        rej_long_mkt = float(trade.get("rejection_long", 0.0))
+        rej_short_mkt = float(trade.get("rejection_short", 0.0))
+        acc_long_mkt = float(trade.get("acceptance_long", 0.0))
+        acc_short_mkt = float(trade.get("acceptance_short", 0.0))
+        
+        if _dir_mkt == "LONG" and rej_long_mkt > 0.60 and acc_short_mkt > acc_long_mkt + 0.15:
+            # Bullish rejection but bearish close = failed rally. MARKET enters at the
+            # bearish close — the worst price. Prefer LIMIT (wait for next bullish bar).
+            score *= 0.30
+        elif _dir_mkt == "SHORT" and rej_short_mkt > 0.60 and acc_long_mkt > acc_short_mkt + 0.15:
+            # Bearish rejection but bullish close = failed breakdown. MARKET enters at
+            # the bullish close — the worst price. Prefer LIMIT.
+            score *= 0.30
 
         return float(np.clip(score, 0.0, 1.0))
 
@@ -924,11 +1279,38 @@ class ExecutionPlanner:
         # impulse rather than catching the start of a new one → 0.00.
         # Evidence: TRENDING+STOP = 0% WR in HO (n=6), 12.5% in IS (n=16).
         sub_clf = trade.get("sub_classifier", "")
-        regime_bonus = 0.40 if sub_clf in ("COMPRESSION_SQUEEZE", "EXPANSION_INITIATION") else \
+        regime_bonus = 0.40        if sub_clf in ("COMPRESSION_SQUEEZE", "EXPANSION_INITIATION") else \
                        0.15 if sub_clf in ("ACCELERATING", "RETRACEMENT_IN_TREND",
                                            "RESUMPTION", "DECELERATING_EXHAUSTING") else \
                        0.10 if sub_clf in ("BALANCED_ROTATION",) else \
                        0.00  # TRENDING and unknown: no bonus
+        
+        # ── ITER_26: BALANCED_ROTATION STOP penalty flag ───────────────────────
+        # The actual penalty is applied after score is computed (see below).
+        # We just set the flag here because `score` is not yet assigned.
+        struct_label_stop = str(trade.get("struct_label", "")).upper()
+        is_weak_struct_stop = "WEAK" in struct_label_stop or "MIXED" in struct_label_stop
+        boundary_fade_stop = (
+            sub_clf == "BALANCED_ROTATION"
+            and is_weak_struct_stop
+        )
+        # ITER_26: COMPRESSION_SQUEEZE + RANGING STOP penalty
+        # Root cause (08-01, 08-13): STOP entry in COMPRESSION_SQUEEZE within
+        # a RANGING regime catches the false breakout. The squeeze compressing
+        # within a range means any breakout is a test of the range boundary,
+        # not a trend change. A STOP entry confirms the move at the worst
+        # possible level (the range extreme).
+        #
+        # Unlike BALANCED_ROTATION (which requires weak structure), COMPRESSION
+        # SQUEEZE in a RANGING regime is ALWAYS a false breakout risk regardless
+        # of structure strength. Even strong structures (DOWNTREND_LH_LL) fail
+        # in a squeeze + range context because the range dominates.
+        # 08-13 had DOWNTREND_LH_LL (strong) but still failed with STOP.
+        _regime_sq = str(trade.get("main_regime", ""))
+        squeeze_fade_stop = (
+            sub_clf == "COMPRESSION_SQUEEZE"
+            and _regime_sq == "RANGING"
+        )
 
         # ── Acceptance at the boundary ─────────────────────────────────────────
         if direction == "LONG":
@@ -1059,6 +1441,46 @@ class ExecutionPlanner:
                  + 0.05 * unclear_structure
                  - 0.08 * already_running)
 
+        # ── ITER_26: BALANCED_ROTATION STOP penalty ───────────────────────────
+        # Loss analysis (07-17): SHORT STOP in BALANCED_ROTATION with weak
+        # structure caught false breakout. In BALANCED_ROTATION, any breakout
+        # is false by definition — rotation means mean reversion.
+        # STOP entries in rotation always catch false breakouts.
+        if boundary_fade_stop:
+            score *= 0.30
+        # ── ITER_26: COMPRESSION_SQUEEZE STOP penalty (08-01, 08-13) ──────────
+        # Loss analysis (08-01, 08-13): STOP entry in COMPRESSION_SQUEEZE with
+        # weak structure catches the false breakout. The squeeze is compressing
+        # within a range; breakout STOP entries confirm the move but the range
+        # boundary immediately reverses. Same logic as BALANCED_ROTATION.
+        if squeeze_fade_stop:
+            score *= 0.30
+
+        # ── ITER_28: CS+RANGING mutual exhaustion STOP un-penalty ──────────
+        # Loss analysis (08-14): SHORT LIMIT in COMPRESSION_SQUEEZE+RANGING with
+        # r_prob=0.73, c_prob=0.48. Mutual exhaustion detected (both directions
+        # were boundary traps). LIMIT was chosen because r_prob dominated, but
+        # the "retracement" was actually the squeeze releasing in the OPPOSITE
+        # direction. STOP entry (confirmation-based) would not have triggered
+        # (price went UP, not DOWN for SHORT STOP) → unfilled = $0 loss.
+        #
+        # When CS+RANGING has mutual exhaustion (both directions trapped at
+        # range boundary), the squeeze release direction is random. STOP entry
+        # that confirms the breakout direction BEFORE committing is superior
+        # to LIMIT that catches the counter-trend bounce.
+        #
+        # Fix: when CS+RANGING is present, retracement strongly expected
+        # (r_prob > c_prob + 0.10), AND conflict is moderate, boost STOP
+        # to favor breakout confirmation over bounce entry.
+        _sub_clf_ex = trade.get("sub_classifier", "")
+        _main_reg_ex = trade.get("main_regime", "")
+        if (_sub_clf_ex == "COMPRESSION_SQUEEZE" and "RANGING" in _main_reg_ex
+            and r_prob > c_prob + 0.10):
+            # Retracement dominance in CS+RANGING = squeeze is at boundary,
+            # "retracement" IS the breakout direction. STOP catches the real
+            # breakout direction instead of the dead-cat bounce.
+            score *= 1.80  # boost STOP to compete with LIMIT
+
         if strong_stop_signal:
             score += 0.10
 
@@ -1135,6 +1557,61 @@ class ExecutionPlanner:
         if sub_clf == "TRENDING":
             score *= 0.10
 
+        # ── ITER_28: BR+dead zone STOP boost ────────────────────────────────
+        # Loss analysis (08-03): BR LONG with timing=0.1 (dead zone). LIMIT
+        # entered at deep retracement (2.55 below close). STOP enters when price
+        # confirms breakout direction. In dead zones with BR, STOP is likely
+        # unfilled ($0) — better than LIMIT which enters and loses $22.
+        if sub_clf == "BALANCED_ROTATION" and float(trade.get("timing", 0.5)) < 0.20:
+            score *= 1.20  # small boost for BR+dead zone STOP
+
+        # ── ITER_21: DECELERATING_EXHAUSTING STOP penalty ─────────────────────
+        # Loss analysis 2024-07-19 (PnL=-31.14, worst loss) and 2024-07-12:
+        # DECELERATING_EXHAUSTING means the move is EXHAUSTING, not compressing.
+        # The regime_bonus still gives DECELERATING_EXHAUSTING 0.15, which is
+        # inappropriate: an exhausting market should NOT get a STOP confirmation
+        # entry. The exhaustion means any breakout attempt is the final gasp of
+        # the move — entering via STOP catches the dead-cat bounce precisely at
+        # its worst level.
+        #
+        # Principle: DECELERATING_EXHAUSTING = fade the breakout, not join it.
+        # MARKET (which enters at current price) is marginally acceptable if
+        # direction is right and the fade hasn't started yet. STOP (which enters
+        # ABOVE current price for LONG, BELOW for SHORT) catches the false
+        # breakout extension and reverses from the worst possible price.
+        if sub_clf == "DECELERATING_EXHAUSTING":
+            score *= 0.15   # virtually eliminate STOP for exhausting regimes
+
+        # ── ITER_21: Clear-trend STOP penalty ─────────────────────────────────
+        # Loss analysis 2024-07-23: STOP entry when structure has a clear trend
+        # direction (UPTREND_HH_HL or DOWNTREND_LH_LL) and the trade is AGAINST
+        # that trend. When struct_label shows a clear trend in the opposite
+        # direction from the trade, a STOP entry waits for a counter-trend
+        # breakout that is almost always a liquidity grab — price briefly breaks
+        # the structure level to hunt stops, then reverses back to trend.
+        #
+        # This is different from TRENDING sub_classifier penalty (which penalises
+        # ALL STOP entries for TRENDING sub_clf regardless of direction match).
+        # This fix targets the specific case where structure label CLEARLY
+        # contradicts the trade direction.
+        struct_label_upper = str(trade.get("struct_label", "")).upper()
+        if direction == "LONG" and "DOWNTREND" in struct_label_upper:
+            score *= 0.25   # STOP entry against clear downtrend = false break
+        elif direction == "SHORT" and "UPTREND" in struct_label_upper:
+            score *= 0.25   # STOP entry against clear uptrend = false break
+
+        # ── ITER_21: Reversal-rejection STOP penalty ──────────────────────────
+        # Loss analysis 2024-07-09 (NEW LOSS) and 2024-07-23:
+        # When rejection_label shows STRONG_*_REJECTION in the OPPOSITE direction
+        # (e.g. STRONG_BULLISH_REJECTION on a SHORT STOP), and the structure also
+        # shows clear trend against the trade, STOP should be heavily penalised.
+        # The market is explicitly rejecting the trade direction at the structural
+        # level — a breakout confirmation entry buys the rejection.
+        if direction == "SHORT" and "STRONG_BULLISH_REJECTION" in str(trade.get("rejection_label", "")).upper():
+            score *= 0.20
+        elif direction == "LONG" and "STRONG_BEARISH_REJECTION" in str(trade.get("rejection_label", "")).upper():
+            score *= 0.20
+
         if sub_clf == "COMPRESSION_SQUEEZE" and r_prob >= c_prob and c_prob < r_prob + 0.15:
             score *= 0.18
             if trade.get("setup_tier") == "B" and location_adj < 0.85:
@@ -1186,6 +1663,26 @@ class ExecutionPlanner:
         # justify that additional entry risk. Penalise without completely eliminating.
         if trade.get("setup_tier") == "B":
             score *= 0.55
+
+        # ── ITER_23: Timing/expansion penalties for STOP (mirroring MARKET) ─────
+        # If timing is near-zero (dead zone) or expansion is extreme, STOP entries
+        # are equally bad. Add the same penalties here so that STOP cannot win
+        # when timing/expansion are poor.
+        # Penalties are conditional on continuation not being dominant (matching MARKET).
+        timing_stop = float(trade.get("timing", 0.5))
+        if timing_stop < 0.20:
+            score *= 0.15
+        elif timing_stop < 0.30 and c_prob < r_prob + 0.10:
+            score *= 0.35
+
+        if direction == "LONG":
+            expansion_stop = float(trade.get("expansion_long", 0.0))
+        else:
+            expansion_stop = float(trade.get("expansion_short", 0.0))
+        if expansion_stop > 0.90:
+            score *= 0.20
+        elif expansion_stop > 0.80 and c_prob < r_prob + 0.12:
+            score *= 0.40
 
         return float(np.clip(score, 0.0, 1.0))
 

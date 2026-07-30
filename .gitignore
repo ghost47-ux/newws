@@ -1,0 +1,18 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Debug scripts (temp analysis files)
+debug_*.py
+analyze_*.py
+check_*.py
+deep_analyze_*.py
+verify_*.py
+
+# Nul files
+nul
+
+# OS files
+Thumbs.db
+.DS_Store

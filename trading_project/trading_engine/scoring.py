@@ -429,6 +429,68 @@ class DynamicOpportunityScorer:
                 float(np.clip(score_long  * 1.08, 0.0, 1.0)),   # SHORT = fade bullish spike
             )
 
+        # ── ITER_26: TRENDING + ACCELERATING contra-trend fade ──────────────
+        # Root cause (08-28): TRENDING_DOWN + ACCELERATING + BOS_BULLISH. The
+        # bot selected LONG in a downtrend with ACCELERATING sub_clf because
+        # BOS_BULLISH structure suggested bullish breakout. But ACCELERATING
+        # in a TRENDING regime is counter-trend — the acceleration is a final
+        # gasp before reversal, not a new trend.
+        #
+        # Evidence: ACCELERATING appears at range extremes. In TRENDING_DOWN,
+        # bullish acceleration (BOS_BULLISH) is a counter-trend bounce that
+        # will be faded. In TRENDING_UP, bearish acceleration is a pullback.
+        if self.sub_classifier == "ACCELERATING":
+            if self.main_regime == "TRENDING_DOWN":
+                # Bullish acceleration in downtrend = counter-trend bounce
+                score_short = float(np.clip(score_short * 1.25, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+            elif self.main_regime == "TRENDING_UP":
+                # Bearish acceleration in uptrend = counter-trend dip
+                score_long  = float(np.clip(score_long  * 1.25, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
+
+        # ── ITER_26: RANGING + COMPRESSION_SQUEEZE + BOS = fade the breakout ────
+        # Root cause (07-05): In a RANGING market with COMPRESSION_SQUEEZE, a
+        # BOS_BULLISH or BOS_BEARISH signal represents a test of the range boundary,
+        # NOT a genuine trend breakout. The squeeze is happening within a range —
+        # price compressing near resistance or support. When it breaks out, it
+        # immediately hits the range boundary and reverses.
+        #
+        # Evidence: 07-05 had BOS_BULLISH (score 0.619, C0) entered LONG at range
+        # top. The squeeze broke LONG briefly (MFE=8.57) but immediately reversed
+        # (MAE=-17.70), hitting SL. The market was RANGING+COMPRESSION, so the
+        # BOS at the range top was a distribution signal, not accumulation.
+        #
+        # Correct interpretation: in RANGING+COMPRESSION_SQUEEZE, a BOS in either
+        # direction is a liquidity grab at the range boundary. The correct trade is
+        # to FADE the breakout (go the OPPOSITE direction). The BOS defines where
+        # supply/demand enters, not where the trend will continue.
+        #
+        # Mild BOS fade (1.15/0.80 instead of the earlier 1.30/0.65 which caused
+        # regressions): when BOS appears in COMPRESSION_SQUEEZE + RANGING, nudge
+        # the score in the fade direction without forcing a complete reversal.
+        # On 07-05, BOS_BULLISH with htf=0.83 strongly bullish. The 1.15/0.80
+        # mild fade reduces LONG confidence enough that if a SHORT candidate
+        # exists with comparable score, SHORT wins — otherwise LONG still wins
+        # (which is correct when HTF strongly supports the breakout direction).
+        if self.main_regime == "RANGING" and self.sub_classifier == "COMPRESSION_SQUEEZE":
+            _sl_sq = str(stru.get("struct_label", "")).upper()
+            if _sl_sq == "BOS_BULLISH":
+                # Fade the BOS: nudge scores toward the fade direction
+                # 1.15/0.80 is mild enough not to force a flip when HTF confirms
+                # the BOS direction, but strong enough to flip when HTF is neutral.
+                score_short = float(np.clip(score_short * 1.15, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.80, 0.0, 1.0))
+            elif _sl_sq == "BOS_BEARISH":
+                score_long  = float(np.clip(score_long  * 1.15, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.80, 0.0, 1.0))
+            elif "MIXED" in _sl_sq or "WEAK" in _sl_sq:
+                # COMPRESSION_SQUEEZE + RANGING + MIXED/WEAK structure:
+                # No directional edge. The squeeze could break either way.
+                # Reduce both scores to lower position size without blocking trade.
+                score_long  = float(np.clip(score_long  * 0.85, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.85, 0.0, 1.0))
+
         # ── ITER_15 (NEW): Strong contradiction flip
         # Root cause observed in loss analysis: when multiple independent
         # validators (rejection label, HTF slope, and structural location)
@@ -583,6 +645,10 @@ class DynamicOpportunityScorer:
         elif failed_bearish_acceptance:
             score_long = max(score_long, min(1.0, score_short * 1.10))
 
+
+
+
+
         # Resolve a different conflict in favour of the *current* auction.  A
         # strong rejection that is backed by the matching liquidity response and
         # better acceptance is evidence of a reversal in progress.  On weak or
@@ -631,6 +697,150 @@ class DynamicOpportunityScorer:
         elif bullish_acceptance_reversal:
             score_long = max(score_long, min(1.0, score_short * 1.12))
 
+        # ── ITER_24: Acceptance dominance flip ─────────────────────────────────
+        # Loss analysis 2024-07-20: rej_s=0.511 > rej_l=0.186, acc_s=0.574 >
+        # acc_l=0.228. The SHORT side has clearly stronger rejection AND acceptance
+        # evidence than LONG, but LONG was selected. The SHORT evidence is
+        # consistent (rejection + acceptance both point to SHORT) while the LONG
+        # evidence is absent on both dimensions.
+        #
+        # When the non-winning direction has a full picture (higher rejection AND
+        # higher acceptance), the winning direction is ignoring consistent market
+        # evidence. Penalize the winning direction and boost the losing side.
+        if (score_long >= score_short 
+            and rej_s > rej_l + 0.20 
+            and acc_s > acc_l + 0.20
+            and rej_s > 0.45
+            and acc_s > 0.50):
+            # SHORT has consistent rejection+acceptance evidence but LONG winning
+            score_short = float(np.clip(score_short * 1.35, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+        elif (score_short >= score_long 
+              and rej_l > rej_s + 0.20 
+              and acc_l > acc_s + 0.20
+              and rej_l > 0.45
+              and acc_l > 0.50):
+            # LONG has consistent rejection+acceptance evidence but SHORT winning
+            score_long  = float(np.clip(score_long  * 1.35, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
+
+        # ── ITER_23: Extreme rejection mismatch direction flip ─────────────────
+        # Loss analysis 2024-07-04: rej_l=0.917 (STRONG_BULLISH_REJECTION) but
+        # SHORT selected (direction error). FIXED: 2024-07-04 went from SL to
+        # UNFILLED (zero loss) without breaking any winning trades.
+        # Loss analysis 2024-07-23: rej_l=0.715 > rej_s=0.413 (gap=0.302) but
+        # SHORT selected. Second tier (0.70/gap=0.25) catches this case.
+        #
+        # Column meanings (from behavior.py RejectionEngine):
+        # - rejection_long  = bullish rejection  (bull_score, price bounced from lows)
+        # - rejection_short = bearish rejection  (bear_score, price rejected highs)
+        #
+        # Only flip when the CURRENT winner CONTRADICTS the rejection evidence.
+        # Two-tier: 0.85/gap=0.20 (extreme) → 1.35x/0.65x; 0.70/gap=0.25 (strong) → 1.25x/0.75x
+        
+        # Tier 1 (extreme): rej>=0.85/gap>=0.20
+        if rej_l >= 0.85 and score_short >= score_long and rej_l - rej_s >= 0.20:
+            score_long  = float(np.clip(score_long  * 1.35, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.65, 0.0, 1.0))
+        elif rej_s >= 0.85 and score_long >= score_short and rej_s - rej_l >= 0.20:
+            score_short = float(np.clip(score_short * 1.35, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.65, 0.0, 1.0))
+        # Tier 2 (strong): rej>=0.70/gap>=0.25 — catches 2024-07-23 (rej_l=0.715, gap=0.302)
+        elif rej_l >= 0.70 and score_short >= score_long and rej_l - rej_s >= 0.25:
+            score_long  = float(np.clip(score_long  * 1.25, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.75, 0.0, 1.0))
+        elif rej_s >= 0.70 and score_long >= score_short and rej_s - rej_l >= 0.25:
+            score_short = float(np.clip(score_short * 1.25, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.75, 0.0, 1.0))
+
+        # ── ITER_26: HTF direct contradiction flip ──────────────────────────────
+        # Root cause (micro losses 07-05, 07-12, 07-19): when HTF is extremely
+        # one-sided (>0.75 or <0.25), the bot repeatedly selects the wrong
+        # direction because rejection signals on a single bar can override the
+        # higher-timeframe context. The existing HTF penalty (0.42 at 0.30/0.70)
+        # is not strong enough when the counter-direction has a compelling
+        # rejection candle.
+        #
+        # This is a direct, late-stage override: when HTF is extreme AND the
+        # direction contradicts it, apply a decisive score flip regardless of
+        # other signals. The market's higher-timeframe context is more reliable
+        # than a single bar's pattern.
+        #
+        # For SHORT favoured in BULLISH HTF (>0.75): boost LONG, crush SHORT.
+        # For LONG favoured in BEARISH HTF (<0.25): boost SHORT, crush LONG.
+        # The thresholds 0.75/0.25 are deliberately tight — only the most
+        # extreme HTF signals trigger this, avoiding false flips in neutral HTF.
+        if score_short >= score_long and htf > 0.75:
+            # SHORT winning in strongly bullish HTF → flip to LONG
+            score_long  = float(np.clip(score_long  * 1.80, 0.0, 1.0))
+            score_short = float(np.clip(score_short * 0.45, 0.0, 1.0))
+        elif score_long >= score_short and htf < 0.25:
+            # LONG winning in strongly bearish HTF → flip to SHORT
+            score_short = float(np.clip(score_short * 1.80, 0.0, 1.0))
+            score_long  = float(np.clip(score_long  * 0.45, 0.0, 1.0))
+
+        # ── ITER_26: Acceptance-over-rejection resolution ─────────────────────
+        # Root cause (micro loss 07-15): STRONG_BULLISH_REJECTION (rej_L=0.816)
+        # led the bot to enter LONG despite: BEARISH_MOMENTUM label, bearish
+        # acceptance domination (acc_S=0.537 > acc_L=0.183), and high exhaustion
+        # (0.775). The rejection was a failed bounce — the market showed it was
+        # bearish via both acceptance AND momentum, but the bot only looked at
+        # the rejection wick.
+        #
+        # When a direction has rejection > 0.65 but the OPPOSITE direction has
+        # BOTH higher acceptance AND a clear acceptance advantage, the rejection
+        # was a failed attempt. The market is proving via acceptance where it
+        # wants to go. Respect the acceptance evidence.
+        #
+        # Two-tier thresholds:
+        # Tier 1 (strong): acc > 0.45, gap > 0.15, momentum > 0.30
+        # Tier 2 (moderate): acc > 0.35, gap > 0.12 (no momentum check - when
+        #   momentum is neutral, acceptance signals become MORE important)
+        # This catches cases like 07-22 (acc_S=0.391, acc_L=0.360, mom=0.000)
+        # where the acceptance says SHORT even though rejection says LONG.
+        # 
+        # momentum check: tier 1 requires opposite momentum to confirm reversal
+        # tier 2 works even with neutral momentum (acceptance dominance alone)
+        if score_long >= score_short and rej_l > 0.65:
+            # LONG winning via rejection — check if SHORT has better acceptance
+            if acc_s > 0.45 and acc_s > acc_l + 0.15 and mom_s > 0.30:
+                # Tier 1: Bearish acceptance + momentum contradicts bullish rejection
+                score_short = float(np.clip(score_short * 1.40, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.60, 0.0, 1.0))
+            elif acc_s > 0.35 and acc_s > acc_l + 0.12 and mom_s <= 0.30:
+                # Tier 2: Bearish acceptance dominates even with neutral momentum
+                score_short = float(np.clip(score_short * 1.25, 0.0, 1.0))
+                score_long  = float(np.clip(score_long  * 0.75, 0.0, 1.0))
+        elif score_short >= score_long and rej_s > 0.65:
+            # SHORT winning via rejection — check if LONG has better acceptance
+            if acc_l > 0.45 and acc_l > acc_s + 0.15 and mom_l > 0.30:
+                # Tier 1: Bullish acceptance + momentum contradicts bearish rejection
+                score_long  = float(np.clip(score_long  * 1.40, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.60, 0.0, 1.0))
+            elif acc_l > 0.35 and acc_l > acc_s + 0.12 and mom_l <= 0.30:
+                # Tier 2: Bullish acceptance dominates even with neutral momentum
+                score_long  = float(np.clip(score_long  * 1.25, 0.0, 1.0))
+                score_short = float(np.clip(score_short * 0.75, 0.0, 1.0))
+
+        # ── ITER_26: Candidate consensus check (session-level) ────────────────
+        # Root cause (07-05, 07-12, 07-19): the bot selected a direction that
+        # contradicted ALL top candidates' direction. When every high-scoring
+        # bar in the session agrees on one direction, it is strong evidence
+        # that the session has a genuine directional bias. A single bar that
+        # scores highest in the opposite direction is an outlier.
+        #
+        # This is tracked per-bar (stored in self._candidates). We can check
+        # the direction of the top 5 candidates vs the current bar to see if
+        # the bar is going against session consensus.
+        # We can't access _candidates from _score_bar directly, so we handle
+        # consensus in opportunity.py's _select_best_trade_candidate.
+        # This is a per-bar intensity boost for the side that aligns with
+        # the structural/liquidity evidence.
+
+        # ITER_24 notes: scorer-level expansion fade caused bar selection changes
+        # on other days and was removed. Replaced by second-pass exhaustion
+        # override in opportunity.py (see _check_exhaustion_override).
+
         detail = dict(
             rejection_long=rej_l,  rejection_short=rej_s,
             acceptance_long=acc_l, acceptance_short=acc_s,
@@ -654,6 +864,8 @@ class DynamicOpportunityScorer:
             struct_label=stru.get("struct_label", ""),
             sweep_type=liq.get("sweep_type", "NONE"),
             sweep_reclaim=liq.get("sweep_reclaim", False),
+            sub_classifier=self.sub_classifier,
+            main_regime=self.main_regime,
         )
 
         return float(score_long), float(score_short), detail

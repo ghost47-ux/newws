@@ -153,10 +153,10 @@ def load_data(
     if verbose:
         print(f"\n{'='*60}")
         print(f"DATA LOADER — {cfg.SYMBOL}")
-        print(f"Range: {start} → {end}")
+        print(f"Range: {start} -> {end}")
         print(f"{'='*60}")
-        print(f"Primary TF: {len(df_primary)} bars  [{df_primary['datetime'].iloc[0]} → {df_primary['datetime'].iloc[-1]}]")
-        print(f"HTF:        {len(df_htf)} bars  [{df_htf['datetime'].iloc[0]} → {df_htf['datetime'].iloc[-1]}]")
+        print(f"Primary TF: {len(df_primary)} bars  [{df_primary['datetime'].iloc[0]} -> {df_primary['datetime'].iloc[-1]}]")
+        print(f"HTF:        {len(df_htf)} bars  [{df_htf['datetime'].iloc[0]} -> {df_htf['datetime'].iloc[-1]}]")
 
     return df_primary, df_htf
 

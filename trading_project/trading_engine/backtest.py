@@ -120,7 +120,7 @@ def run_backtest(start: str, end: str, label: str) -> dict:
     Run the full backtest for a date range.
     Returns dict with label, start, end, trades, df.
     """
-    print(f"\n[BACKTEST] {label}: {start} → {end}")
+    print(f"\n[BACKTEST] {label}: {start} -> {end}")
 
     df, htf_slope_series = prepare_data(start, end)
     print(f"  {len(df)} bars loaded and processed.")
@@ -395,7 +395,7 @@ def write_report(result: dict, iteration_name: str,
     L   = [sep]
     L.append("DYNAMIC OPPORTUNITY SCORING ENGINE — ITERATION AUDIT")
     L.append(f"Label  : {label}")
-    L.append(f"Period : {result['start']} → {result['end']}")
+    L.append(f"Period : {result['start']} to {result['end']}")
     L.append(f"Opportunities: {len(all_records)}  "
              f"(filled={len(trades)}, missed={len(missed)}, unfilled={len(unfilled)})")
     L.append(f"  Filled:  standard={len(std_t)}, forced={len(forced_t)}, degenerate={len(degen_t)}")
@@ -554,16 +554,27 @@ def write_report(result: dict, iteration_name: str,
 
     text = "\n".join(L)
     summary_path = RESULTS_DIR / f"summary_{label}.txt"
-    with open(summary_path, "w") as f:
+    with open(summary_path, "w", encoding="utf-8") as f:
         f.write(text)
 
     # Also save execution audit separately
     if exec_audit:
         exec_path = RESULTS_DIR / f"execution_{label}.txt"
-        with open(exec_path, "w") as f:
+        with open(exec_path, "w", encoding="utf-8") as f:
             f.write(format_execution_report(exec_audit, exec_optimize))
 
-    print(text)
+    # Print a brief summary instead of full report text to avoid UTF-8 encoding issues
+    # on Windows consoles. Full report is saved to file with UTF-8 encoding.
+    lines = text.split('\n')
+    for line in lines[:30]:  # Show only first 30 lines
+        try:
+            print(line)
+        except UnicodeEncodeError:
+            safe = line.encode('cp1252', errors='replace').decode('cp1252')
+            print(safe)
+    print(f"[... full report written to {summary_path} ...]")
+    print(f"  Total trades: {len(trades)}")
+    print(f"  Win rate: {all_s['win_rate']}%  Total PnL: {all_s['total_pnl']}")
     print(f"[Saved] {summary_path}")
     print(f"[Saved] {trades_path}")
     return str(summary_path)

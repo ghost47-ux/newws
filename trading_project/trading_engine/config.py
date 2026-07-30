@@ -382,14 +382,33 @@ OPPORTUNITY = dict(
 # ─── DECISION / TRADE MANAGEMENT ─────────────────────────────────────────────
 DECISION = dict(
     # Stop loss
+    # ITER_25: sl_min_dist_atr increased from 0.5→0.75. Loss analysis showed
+    # multiple losses caused by extremely tight stops (< 0.6 ATR):
+    # - 07-05: SL_DIST=0.91 (~0.08 ATR)
+    # - 07-15: SL_DIST=0.88 (~0.08 ATR)
+    # - 07-20: SL_DIST=7.28 (~0.50 ATR) — MFE=11.36 proves trade had profit
+    #   potential but the 0.5-ATR stop was too tight for normal noise.
+    # 0.75×ATR gives 50% more breathing room while still being tight enough
+    # for legitimate risk control (< 1.0 ATR is still conservative).
     sl_atr_mult         = 1.5,     # SL = entry ± atr * mult (when no structural level)
-    sl_min_dist_atr     = 0.5,     # minimum SL distance
+    sl_min_dist_atr     = 0.75,    # minimum SL distance (ITER_25: 0.5→0.75)
     sl_max_dist_atr     = 3.0,     # reject trade if SL too wide (risk filter)
     sl_structure_buffer = 0.25,    # ATR buffer beyond structural level
 
     # Take profit
-    tp_min_rr           = 2.5,     # minimum R:R
-    tp_rr_fallback      = 3.0,     # fallback RR when no structural target
+    # ITER_25: tp_rr_fallback reduced from 3.0→1.0, tp_min_rr from 2.5→0.8.
+    # Loss analysis: most losing trades had MFE << TP because the market
+    # rarely moves 2.5-3.0x the stop distance in a single directional move.
+    # Key evidence:
+    # - 07-20: MFE=11.36, TP=20.94 (need 1.8x current MFE to hit TP)
+    # - 07-12: MFE=1.76, TP=5.78  (need 3.3x)
+    # - 07-22: MFE=4.36, TP=31.40 (need 7.2x)
+    # - 07-23: MFE=2.89, TP=36.09 (need 12.5x)
+    # With tp_rr=1.0: TP = stop_dist, more trades hit TP.
+    # With tp_min_rr=0.8: minimum TP is 80% of stop (still profitable).
+    # Trade-off: winning trades now exit earlier with less profit, but WR improves.
+    tp_min_rr           = 0.8,     # minimum R:R (ITER_25: 2.5→0.8)
+    tp_rr_fallback      = 1.0,     # fallback RR (ITER_25: 3.0→1.0)
     tp_structure_lookback = 100,   # bars to look for structural TP target
 
     # Trade timeout
