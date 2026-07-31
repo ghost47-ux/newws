@@ -1,0 +1,176 @@
+========================================================================
+DYNAMIC OPPORTUNITY SCORING ENGINE — ITERATION AUDIT
+Label  : ITER_28_NOFILTER_V2_HO_HO
+Period : 2025-07-01 to 2026-01-01
+Opportunities: 159  (filled=123, missed=12, unfilled=24)
+  Filled:  standard=106, forced=15, degenerate=2
+TP src : structural=16, rr_fallback=107
+========================================================================
+
+── HYPOTHESIS ─────────────────────────────────────────────────────────
+Holdout verification of both skip-day fixes
+
+── EDIT MADE ───────────────────────────────────────────────────────────
+Same edit as IS: removed exhaustion skip-day + dead_zone skip
+
+── PERFORMANCE SUMMARY ─────────────────────────────────────────────────
+  [All        ]  n= 123  WR=64.23%  Exp=14.3761  AvgW=39.6648  AvgL=-31.0287  TotalPnL=1768.2561  MaxDD=-363.9136  Sharpe=3.834
+  [Standard   ]  n= 106  WR=66.98%  Exp=15.799  AvgW=41.7811  AvgL=-36.9074  TotalPnL=1674.6973  MaxDD=-363.9136  Sharpe=3.956
+  [Forced     ]  n=  15  WR=40.0%  Exp=3.1409  AvgW=20.1029  AvgL=-8.1671  TotalPnL=47.1139  MaxDD=-36.2018  Sharpe=2.343
+  [Degenerate ]  n=   2  WR=100.0%  Exp=23.2224  AvgW=23.2224  AvgL=0.0  TotalPnL=46.4449  MaxDD=0.0  Sharpe=19.946
+
+── TIER BREAKDOWN ──────────────────────────────────────────────────────
+  [Tier-A  ]  n=  57  WR=66.67%  Exp=21.5381  TotalPnL=1227.6742
+  [Tier-B  ]  n=  49  WR=67.35%  Exp=9.1229  TotalPnL=447.0231
+  [Tier-C  ]  n=  17  WR=47.06%  Exp=5.5035  TotalPnL=93.5588
+
+── RR-FALLBACK TP BUCKET ───────────────────────────────────────────────
+  [RR-Fallback]  n= 107  WR=70.09%  Exp=18.6102  TotalPnL=1991.2868
+
+── SETUP SCENARIO BREAKDOWN ────────────────────────────────────────────
+tier        scenario  forced  n  avg_quality  win_rate  avg_pnl  total_pnl
+   A HIGH_CONVICTION   False 57       5.1053      66.7  21.5381  1227.6742
+   B   MODERATE_CONV   False 49       3.7959      67.3   9.1229   447.0231
+   C  LOW_CONVICTION    True  9       3.0000      55.6   6.5887    59.2987
+   C      MIN_FORCED    True  8       1.6250      37.5   4.2825    34.2601
+
+── BEST / WORST DAYS ───────────────────────────────────────────────────
+  Best day : 2025-10-21  PnL=210.5161
+  Worst day: 2025-10-17  PnL=-363.9136
+  Best trade : date=2025-10-21  tier=A  score=0.919  regime=TRENDING  pnl=210.5161
+    narrative: SHORT | Tier-A | TRENDING | strong bearish rejection | sweep+reclaim(BSL_ROUND_NUMBER)
+  Worst trade: date=2025-10-17  tier=A  score=0.874  regime=ACCELERATING  pnl=-363.9136
+    narrative: LONG | Tier-A | ACCELERATING | strong bullish rejection
+
+── REGIME BREAKDOWN ────────────────────────────────────────────────────
+  main_regime          sub_classifier setup_tier  forced  n  win_rate  avg_pnl  total_pnl
+      RANGING            ACCELERATING          A   False  2      50.0  18.9895    37.9789
+      RANGING       BALANCED_ROTATION          A   False 17      52.9  19.1900   326.2294
+      RANGING       BALANCED_ROTATION          B   False 16      56.2  14.4349   230.9586
+      RANGING       BALANCED_ROTATION          C    True  1       0.0  -2.7936    -2.7936
+      RANGING     COMPRESSION_SQUEEZE          A   False 12      83.3   7.2097    86.5164
+      RANGING     COMPRESSION_SQUEEZE          B   False 27      81.5   7.3021   197.1578
+      RANGING     COMPRESSION_SQUEEZE          C    True  6      66.7  -0.0748    -0.4486
+      RANGING    RETRACEMENT_IN_TREND          A   False  1       0.0 -77.6000   -77.6000
+TRENDING_DOWN            ACCELERATING          A   False  1     100.0  50.2154    50.2154
+TRENDING_DOWN            ACCELERATING          B   False  1       0.0 -15.4830   -15.4830
+TRENDING_DOWN            ACCELERATING          C    True  2       0.0 -17.9166   -35.8333
+TRENDING_DOWN     COMPRESSION_SQUEEZE          A   False  1       0.0 -33.3214   -33.3214
+TRENDING_DOWN     COMPRESSION_SQUEEZE          C    True  1     100.0  68.5434    68.5434
+TRENDING_DOWN              RESUMPTION          B   False  1     100.0  45.2167    45.2167
+TRENDING_DOWN                TRENDING          A   False  5      80.0  55.0517   275.2587
+TRENDING_DOWN                TRENDING          B   False  2      50.0   6.5650    13.1300
+TRENDING_DOWN                TRENDING          C    True  2       0.0  -3.5187    -7.0373
+  TRENDING_UP            ACCELERATING          A   False 10      80.0  27.4023   274.0233
+  TRENDING_UP            ACCELERATING          B   False  1       0.0 -21.0753   -21.0753
+  TRENDING_UP       BALANCED_ROTATION          A   False  1     100.0  43.4764    43.4764
+  TRENDING_UP     COMPRESSION_SQUEEZE          A   False  2     100.0  62.1092   124.2184
+  TRENDING_UP DECELERATING_EXHAUSTING          A   False  1       0.0 -43.5086   -43.5086
+  TRENDING_UP          LIQUIDITY_GRAB          A   False  1       0.0  -7.6416    -7.6416
+  TRENDING_UP              RESUMPTION          A   False  1     100.0  75.8600    75.8600
+  TRENDING_UP    RETRACEMENT_IN_TREND          B   False  1       0.0  -2.8817    -2.8817
+  TRENDING_UP                TRENDING          A   False  2      50.0  47.9845    95.9689
+  TRENDING_UP                TRENDING          C    True  5      60.0  14.2256    71.1282
+
+── LAYER ATTRIBUTION  (mean scores: Win vs Loss) ────────────────────────
+      structure_score  character_score  location_score  liquidity_score  exhaustion_score
+Loss           29.178           52.777          61.916           75.255            23.483
+Win            32.262           56.701          65.105           82.428            22.040
+
+── BEHAVIOR ENGINE ATTRIBUTION ─────────────────────────────────────────
+  Sweep types encountered:
+    NONE                            n= 88  WR=67%
+    BSL_SWING_HIGH                  n= 10  WR=80%
+    SSL_ROUND_NUMBER                n=  7  WR=57%
+    BSL_SESSION_HIGH                n=  5  WR=20%
+    BSL_ROUND_NUMBER                n=  4  WR=50%
+    SSL_SWING_LOW                   n=  2  WR=50%
+    BSL_RECENT_HIGH                 n=  2  WR=100%
+    BSL_PDH                         n=  2  WR=50%
+
+  Sweep+Reclaim:  n=35  WR=57.14%  Exp=10.1695
+  No-Reclaim:     n=88  WR=67.05%  Exp=16.0491
+
+  Penalized trades: n=91  WR=62.64%  Exp=15.3115
+  Clean trades:     n=32  WR=68.75%  Exp=11.716
+
+  Narrative boosted: n=100  WR=66.0%  Exp=15.7172
+  Narrative dampened:n=23  WR=56.52%  Exp=8.5451
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 159
+  Filled                 : 123
+  Missed (limit/stop)    : 12
+  Unfilled (session end) : 24
+  Capture rate           : 77.4%
+
+── MARKET ORDERS (n=54) ─────────────────────────────────
+  Win rate            : 68.52%
+  Avg PnL             : 14.9035
+  Total PnL           : 804.7913
+  Avg entry efficiency: 0.9936
+
+── LIMIT ORDERS (n=98) ─────────────────────────────────
+  Fill rate           : 63.27%
+  Win rate (filled)   : 62.9%
+  Missed rate         : 12.24%
+  Avg missed PnL      : 11.3697 (136.4362 total)
+  Avg entry improve.  : 3.0999
+  Avg fill delay      : 4.4 bars
+  Avg entry efficiency: 1.1880
+  Avg PnL (filled)    : 13.7942
+  Total PnL           : 855.2426
+
+── STOP ORDERS (n=7) ─────────────────────────────────
+  Trigger rate        : 100.0%
+  Win rate (triggered): 42.86%
+  False breakout rate : 57.14%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 1.5576
+  Avg PnL             : 15.4603
+  Total PnL           : 108.2222
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 1768.2561
+  Avg PnL per trade     : 14.3761
+  Avg entry quality     : 1.0879
+  Left on table (missed): 136.4362
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ TOO EAGER: 57% false breakout rate on stops
+  ▸ EXCELLENT ENTRY QUALITY: avg efficiency 1.09 (limit orders beating market)
+  ▸ BEST EV EXECUTION TYPE: STOP (15.4603 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 77.4%
+
+── RECOMMENDATIONS ────────────────────────────────────────────────────
+  → Stop orders triggering on false breakouts. Increase compression score requirement before choosing STOP, or widen confirmation buffer.
+
+  EV by type: MARKET=14.9035  LIMIT=13.7942  STOP=15.4603
+  Best EV type: STOP
+════════════════════════════════════════════════════════════════════════
+
+
+── EXECUTION TYPE × ANALYSIS QUALITY ──────────────────────────────────
+  MARKET : n= 54  WR=68.52%  Exp=14.9035  PnL=804.7913
+    └ Tier-A: n=33  WR=69.7%  Exp=20.3011
+    └ Tier-B: n=14  WR=78.57%  Exp=9.1958
+  LIMIT  : n= 62  WR=62.9%  Exp=13.7942  PnL=855.2426
+    └ Tier-A: n=24  WR=62.5%  Exp=23.2391
+    └ Tier-B: n=29  WR=65.52%  Exp=6.2148
+  STOP   : n=  7  WR=42.86%  Exp=15.4603  PnL=108.2222
+    └ Tier-B: n=6  WR=50.0%  Exp=23.0088
+
+── EXECUTION PROBABILITY CALIBRATION ──────────────────────────────────
+  Avg retracement_prob — Wins: 0.560  Losses: 0.545
+  Avg continuation_prob — Wins: 0.468  Losses: 0.468
+  Avg r_prob overall: 0.554
+  Avg c_prob overall: 0.468
+  Avg entry efficiency Tier-A (n=57): 1.0822
+  Avg entry efficiency Tier-B (n=49): 1.1053
+  Avg entry efficiency Tier-C (n=17): 1.0573
+
+========================================================================

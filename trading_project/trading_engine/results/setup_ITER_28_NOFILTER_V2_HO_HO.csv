@@ -1,0 +1,5 @@
+tier,scenario,forced,n,avg_quality,win_rate,avg_pnl,total_pnl
+A,HIGH_CONVICTION,False,57,5.1053,66.7,21.5381,1227.6742
+B,MODERATE_CONV,False,49,3.7959,67.3,9.1229,447.0231
+C,LOW_CONVICTION,True,9,3.0,55.6,6.5887,59.2987
+C,MIN_FORCED,True,8,1.625,37.5,4.2825,34.2601

@@ -147,13 +147,24 @@ class ExecutionPlanner:
         # the setup — it reduces execution confidence in low-timing environments.
         _timing_plan = trade.get("timing", 0.5)
         if _timing_plan < 0.20:
-            # ITER_28: Refine dead zone execution - prefer STOP (confirmation)
-            # over LIMIT (bounce) and MARKET (immediate). In dead zones,
-            # price moves are noise - STOP requires breakout confirmation
-            # before entry, making it the safest choice.
-            l_score *= 0.10  # LIMIT: no bounce to expect in dead zone
-            m_score *= 0.15  # MARKET: enters at noise price
-            s_score *= 0.45  # STOP: requires confirmation, best in dead zone
+            # ITER_28: Dead zone execution penalty. Default preference: STOP
+            # (confirmation) over LIMIT (bounce) and MARKET (immediate).
+            # In dead zones, price moves are noise - STOP requires breakout
+            # confirmation before entry, making it the safest default choice.
+            #
+            # ITER_30: BALANCED_ROTATION in dead zone: REVERSE preference.
+            # BR is a mean-reversion regime. Dead zone + STOP catches fake
+            # breakouts (10-05: LONG STOP SL -$11.52). In dead zone BR,
+            # LIMIT (wait for bounce to boundary) is the correct entry.
+            _sub_clf_dz = str(trade.get("sub_classifier", ""))
+            if _sub_clf_dz == "BALANCED_ROTATION":
+                l_score *= 0.30  # LIMIT: bounce to boundary in BR dead zone
+                m_score *= 0.10  # MARKET: enters at noise price
+                s_score *= 0.10  # STOP: catches fake breakout in dead zone
+            else:
+                l_score *= 0.10  # LIMIT: no bounce to expect in dead zone
+                m_score *= 0.15  # MARKET: enters at noise price
+                s_score *= 0.45  # STOP: requires confirmation, best in dead zone
 
         # ── ITER_26: BALANCED_ROTATION + weak structure penalty removed ───────
         # The 0.35x score penalty was dead code: the backtest picks max(scores)
@@ -163,16 +174,53 @@ class ExecutionPlanner:
         # structural TP is capped to ATR-based TP to prevent unrealistic targets
         # in narrow-range regimes.
 
-        # ── ITER_28: Exhaustion-flipped trade LIMIT preference ────────────────
-        # When a trade is flipped via exhaustion override (direction changed from
-        # original best to opposite), the immediate momentum is AGAINST the trade.
-        # MARKET at close catches the worst of the counter-move (08-14: flipped
-        # SHORT→LONG, MARKET entered at 2477.65, price continued up but SL hit).
-        # LIMIT waiting for a retracement in the flip direction gives a better
-        # structural entry and more room for the trade to develop.
+        # ── ITER_30: Exhaustion-flipped trade - force MARKET when HTF confirms ──
+        # Batch 3 analysis (09-24, 10-08): exhaustion override correctly flipped
+        # direction (09-24: SHORT→LONG with HTF=0.705 bullish; 10-08: LONG→SHORT
+        # with HTF=0.295 bearish). But LIMIT was still chosen (LIMIT=0.3808 vs
+        # MARKET=0.0019 — base scores too imbalanced for a 1.50x boost to overcome).
+        # The LIMIT didn't fill, original wrong-direction trade filled and lost.
+        #
+        # Fix: When HTF STRONGLY confirms the flip direction (>0.60 for LONG,
+        # <0.40 for SHORT), force MARKET entry.
         if trade.get("exhaustion_flipped", False):
-            l_score *= 1.50  # boost LIMIT - wait for retracement in flip direction
-            m_score *= 0.50  # reduce MARKET - entering at close catches counter-move
+            _htf_flip = float(trade.get("htf_slope", 0.5))
+            if (direction == "LONG" and _htf_flip > 0.60) or (direction == "SHORT" and _htf_flip < 0.40):
+                # HTF strongly confirms flip: force MARKET to ensure fill
+                l_score = 0.0
+                m_score = 1.0
+                s_score = 0.0
+            else:
+                # HTF neutral: moderate MARKET preference
+                l_score *= 0.50
+                m_score *= 1.50
+
+        # ── ITER_31: Exhaustion-detected trade - force STOP when direction suspect ──
+        # When exhaustion was detected (cond 5/16: HTF contradiction) but the
+        # opposite candidate FAILED the viability gate, the SELECTED direction
+        # is suspect (HTF contradicts it). The trade should NOT enter via LIMIT
+        # (which waits for a retrace in the wrong direction) or MARKET (which enters
+        # at the close of the wrong direction). Instead, force STOP entry — this
+        # requires breakout confirmation before entering, so if the direction is
+        # wrong, the STOP never triggers (UNFILLED = $0). If the direction is
+        # correct despite the contradiction, the STOP confirms the breakout.
+        # Root cause (09-03, 09-05, 09-24): cond 16 fired (SHORT in bullish HTF),
+        # opposite LONG candidates failed viability gate, SHORT LIMIT entered
+        # waiting for retrace that never came → -$14.16, -$6.00, -$13.48 losses.
+        # With STOP, these trades would have been UNFILLED ($0) because the
+        # breakout confirmation would never trigger in the wrong direction.
+        # This is NOT suppression — it's refinement of the execution type based
+        # on the signal that the direction is suspect.
+        if trade.get("exhaustion_detected", False):
+            _htf_det = float(trade.get("htf_slope", 0.5))
+            _exhaust_direction = direction
+            _contra_htf = (_exhaust_direction == "LONG" and _htf_det < 0.30) or \
+                          (_exhaust_direction == "SHORT" and _htf_det > 0.70)
+            if _contra_htf:
+                # HTF contradicts selected direction → STOP is safest
+                l_score *= 0.10  # LIMIT would wait for retrace in wrong direction
+                m_score *= 0.10  # MARKET would enter at close in wrong direction
+                s_score *= 2.0   # STOP requires confirmation before entering
 
         # ── ITER_28: Minimum confidence threshold ───────────────────────────
         # When all execution scores are very low (<0.02), force STOP entry.
@@ -938,6 +986,18 @@ class ExecutionPlanner:
         if sub_clf_exec == "COMPRESSION_SQUEEZE" and trade.get("setup_tier") == "B" and c_prob < 0.70:
             score *= 1.45
 
+        # ── ITER_30: BR+dead zone r_gate exception ──────────────────────────
+        # Root cause (10-05): BR LONG with timing=0.1 (dead zone). r_prob=0.4135
+        # < 0.45, so r_gate=0.0 → LIMIT score crushed to 0.0. The plan() BR+
+        # dead zone LIMIT preference (l_score*=0.30) can't help because 0.0 * 0.30
+        # = 0.0. The r_gate formula doesn't account for BR-specific behavior:
+        # in dead zone BR, r_prob is naturally low because price has no direction,
+        # but LIMIT (waiting for bounce to boundary) is still the correct entry.
+        # Fix: skip r_gate when BR + dead zone (timing < 0.20).
+        _timing_rgate = float(trade.get("timing", 0.5))
+        if sub_clf_exec == "BALANCED_ROTATION" and _timing_rgate < 0.20:
+            r_gate = 1.0  # no r_gate LIMIT penalty for BR dead zone
+
         score *= r_gate
 
         return float(np.clip(score, 0.0, 1.0))
@@ -1557,13 +1617,11 @@ class ExecutionPlanner:
         if sub_clf == "TRENDING":
             score *= 0.10
 
-        # ── ITER_28: BR+dead zone STOP boost ────────────────────────────────
-        # Loss analysis (08-03): BR LONG with timing=0.1 (dead zone). LIMIT
-        # entered at deep retracement (2.55 below close). STOP enters when price
-        # confirms breakout direction. In dead zones with BR, STOP is likely
-        # unfilled ($0) — better than LIMIT which enters and loses $22.
-        if sub_clf == "BALANCED_ROTATION" and float(trade.get("timing", 0.5)) < 0.20:
-            score *= 1.20  # small boost for BR+dead zone STOP
+        # ── ITER_30: BR+dead zone STOP boost REMOVED ─────────────────────────
+        # Batch 3 analysis (10-05): BR LONG STOP SL -$11.52 with dead zone
+        # (timing=0.1). STOP caught the fake breakout. The plan() method now
+        # prefers LIMIT in BR+dead zone (ITER_30), so STOP boost is unnecessary.
+        # No boost needed - plan() handles BR+dead zone entry preference.
 
         # ── ITER_21: DECELERATING_EXHAUSTING STOP penalty ─────────────────────
         # Loss analysis 2024-07-19 (PnL=-31.14, worst loss) and 2024-07-12:

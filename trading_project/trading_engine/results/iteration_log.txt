@@ -183,3 +183,63 @@ Edit:
 In-sample:  n=435  WR=34.71%  Exp=9.8826  MaxDD=-378.115
 Decision:   KEPT
 
+------------------------------------------------------------
+ITERATION: ITER_25
+Hypothesis: ITER_25 changes
+Edit:       config changes: sl_min_dist_atr 0.5 to 0.75, tp_rr 3.0 to 1.0, tp_min_rr 2.5 to 0.8; opportunity: cond2 HTF guard 0.70 to 0.55, cond12 HTF guard 0.30 to 0.45
+In-sample:  n=371  WR=52.83%  Exp=6.7672  MaxDD=-244.3961
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_25
+Hypothesis: ITER_25 changes
+Edit:       config: sl_min_dist_atr 0.5 to 0.75, tp_rr 3.0 to 1.0, tp_min_rr 2.5 to 0.8; opportunity: cond2 HTF 0.70 to 0.55, cond12 HTF 0.30 to 0.45
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=128  WR=53.91%  Exp=17.7411  MaxDD=-163.1179
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_27
+Hypothesis: ITER_27 focused on fixing two losses in 08-01 to 08-31 micro set: 08-13 (SHORT CS+RANGING SL) and 08-14 (LONG CS+RANGING SL). Changes: cs_ranging_retrace HTF<0.30 only, CS LIMIT boost 1.9x to 1.15x conditional on r_prob>c_prob, tp_rr 0.38 for CS+RANGING, CS+RANGING boundary trap detection for BOS bars (cond 25/28), mutual exhaustion cross-check to skip days where both directions bad in CS+RANGING, elif chain fix for BOS exhaustion conditions.
+Edit:       opportunity.py: cond 4/14 rewritten to detect CS+RANGING boundary traps (cond 25/28); mutual exhaustion cross-check for CS+RANGING; skip-day on mutual exhaustion. execution.py: cs_ranging_retrace refined (HTF<0.30, value/weight reduced); CS LIMIT boost 1.9x to 1.15x conditional on r_prob>c_prob. tp_rr=0.38 for CS+RANGING.
+In-sample:  n=306  WR=71.57%  Exp=10.4395  MaxDD=-269.3432
+Holdout:    n=122  WR=63.93%  Exp=14.2119  MaxDD=-363.9136
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_27
+Hypothesis: ITER_27: targeted CS+RANGING fixes
+Edit:       opportunity: boundary trap detection + mutual exhaustion; execution: refined CS LIMIT/MARKET
+In-sample:  n=306  WR=71.57%  Exp=10.4395  MaxDD=-269.3432
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_29
+Hypothesis: Fakeout exhaustion (cond30/31), opposite rejection (cond32/33), and per-bar htf_slope fix. Micro tests: 08-26 turned from -3.92 to /usr/bin/bash, 09-04 from -7.80 to /usr/bin/bash, 09-06 from -.27 to /usr/bin/bash.
+Edit:       opportunity.py: Added cond30/31 (rej>0.70 AND acc<0.30, bar-level fakeout), cond32/33 (opposite rejection >0.90, acc<0.50), per-bar htf_slope fix
+In-sample:  n=340  WR=69.71%  Exp=7.504  MaxDD=-210.1845
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_29
+Hypothesis: Holdout validation for ITER_29: fakeout exhaustion (cond30/31), opposite rejection (cond32/33), per-bar htf_slope fix. Testing generalization on unseen data 2025-07-01 to 2026-01-01.
+Edit:       opportunity.py: cond30/31/32/33 additions, per-bar htf_slope fix
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=119  WR=64.71%  Exp=10.23  MaxDD=-402.7923
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_32
+Hypothesis: 
+Edit:       
+In-sample:  n=350  WR=71.43%  Exp=7.3863  MaxDD=-181.151
+Decision:   KEPT
+
+------------------------------------------------------------
+ITERATION: ITER_32
+Hypothesis: 
+Edit:       
+In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
+Holdout:    n=122  WR=65.57%  Exp=9.8322  MaxDD=-415.5523
+Decision:   KEPT
+

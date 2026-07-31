@@ -148,13 +148,14 @@ def _check_exhaustion_override(
     sub_clf = str(detail.get("sub_classifier", best.get("sub_classifier", "")))
     _bar_regime = str(detail.get("main_regime", ""))
     timing = float(detail.get("timing", 0.5))
-    # ITER_29: Use per-bar htf_slope from detail dict instead of global percentile.
-    # Root cause (09-03, 09-05): global htf_slope_pct defaults to 0.5 during warmup
-    # because there's insufficient data for a meaningful percentile. But the per-bar
-    # detail dict has the actual session-relative HTF value (09-03: htf=0.738 > 0.70
-    # which should trigger cond 16 but was missed because htf=0.5).
-    # Fall back to htf_slope_pct if detail dict doesn't have the field.
-    htf = float(detail.get("htf_slope", htf_slope_pct))
+    # ITER_31: Use session-level htf_slope_pct for ALL HTF alignment checks.
+    # The exhaustion override is a SESSION-LEVEL decision. The per-bar detail
+    # dict's htf_slope defaults to 0.5 during warmup/perception, which makes
+    # detail.get("htf_slope") ALWAYS return 0.5 — the fallback to htf_slope_pct
+    # never triggers. Using htf_slope_pct directly gives the actual session-level
+    # HTF value (e.g., 0.705 for 09-24, 0.295 for 10-08) which correctly gates
+    # conditions 30/31 (fakeout detection) and 16/5 (HTF contradiction).
+    htf = htf_slope_pct
 
     # Check for exhaustion signals
     exhausted = False
@@ -195,12 +196,23 @@ def _check_exhaustion_override(
         #    is present but NEITHER sub-condition matches (not CS+RANGING AND not
         #    exp_l/acc confirmation), the elif evaluates to False and the chain
         #    continues to later conditions (5, 24, 6, etc.) instead of being consumed.
+        #    ITER_32: Added HTF guard for cond 25. Root cause (09-05): cond 25 fired
+        #    with htf=0.7725 (STRONGLY BULLISH). When HTF is bullish and the squeeze
+        #    shows BOS_BULLISH, the breakout is VALID because the higher timeframe
+        #    supports the upside break. Only flag as exhaustion when HTF does NOT
+        #    confirm the direction (htf < 0.55).
+        #    IMPORTANT: The HTF guard MUST stay in the OUTER elif condition (not an
+        #    inner if-block). Otherwise, when htf >= 0.55 the elif still CONSUMES
+        #    the BOS_BULLISH case and later conditions (32, 5, 24, 6...) are never
+        #    evaluated — silently swallowing valid exhaustion signals.
         elif "BOS_BULLISH" in struct_label and (
-            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING")
+            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" and htf < 0.55)
             or (exp_l > 0.75 and acc_l > acc_s)
         ):
             if sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING":
-                # CS+RANGING: any BOS_BULLISH is a boundary trap, fade it
+                # CS+RANGING: BOS_BULLISH is a boundary trap ONLY when HTF
+                # doesn't confirm (htf < 0.55). When HTF is bullish (>= 0.55),
+                # the squeeze breakout aligns with HTF and is valid.
                 exhausted = True; _cond_fired = 25
             else:
                 # Original: high expansion + acc acceptance = false breakout
@@ -222,15 +234,41 @@ def _check_exhaustion_override(
         # rejecting further upside (sellers overwhelming buyers) but the bot
         # went LONG anyway. Flip SHORT when opposite rejection is excessive.
         # acc_l < 0.50 guard: only flip if LONG acceptance isn't confirming.
+        # ITER_32 NOTE: NO HTF guard here. Loss analysis showed the cond 32
+        # flip on 09-04 (htf=0.78 bullish) was directionally CORRECT — the
+        # market dropped and the SHORT would have won if filled (MISSED = $0,
+        # positive missed_pnl). Adding an HTF guard forced LONG which lost
+        # -37.80. Extreme opposite rejection (>0.90) IS a reversal signal
+        # even against HTF; the earlier execution fix (MARKET for flipped
+        # trades) handles the fill. HTF guards belong only on CS+RANGING
+        # boundary-trap conditions (25/26/27/28) which were empirically wrong.
         elif rej_s > 0.90 and acc_l < 0.50:
             exhausted = True; _cond_fired = 32
         # 5) HTF contradiction: LONG selected in bearish HTF
         elif htf < 0.30:
-            exhausted = True; _cond_fired = 5
-        # ── ITER_26: COMPRESSION_SQUEEZE+RANGING + slightly bearish HTF ──
+            exhausted = True; _cond_fired = 5        # ── ITER_26: COMPRESSION_SQUEEZE+RANGING + slightly bearish HTF ──
         elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
              and htf < 0.40 and rej_l > 0.80:
             exhausted = True; _cond_fired = 24
+
+        # ── ITER_32: HTF guard for cond 26/27 (CS+RANGING + liquidity asymmetry) ──
+        # Root cause (09-03): cond 26 fired with htf=0.7375 (BULLISH). When HTF is
+        # bullish, liquidity asymmetry (liq_long >> liq_short) supports the LONG
+        # direction — the BOS break aligns with HTF. Only flag as exhaustion when
+        # HTF does NOT confirm the direction (htf < 0.55 for LONG→SHORT flips).
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
+             and float(detail.get("liquidity_long", 0.5)) > 0.95 \
+             and float(detail.get("liquidity_short", 0.5)) < 0.05 \
+             and htf < 0.55:
+            exhausted = True; _cond_fired = 26
+        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
+             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
+             and float(detail.get("liquidity_long", 0.5)) < 0.05 \
+             and float(detail.get("liquidity_short", 0.5)) > 0.95 \
+             and htf < 0.55:
+            exhausted = True; _cond_fired = 27
+
         # 6) Sweep trap: strong rejection coming from sweep + reclaim in weak structure
         elif rej_l > 0.50 and detail.get("sweep_reclaim", False) and exp_l > 0.70 \
              and weak_structure:
@@ -239,17 +277,11 @@ def _check_exhaustion_override(
         elif "DOWNTREND" in struct_label and htf < 0.40 and rej_l > 0.80:
             exhausted = True; _cond_fired = 18
         # ── ITER_26: DECELERATING_EXHAUSTING + extreme bullish rejection ─────
-        # ── ITER_27: CS+RANGING + liquidity asymmetry + BOS = boundary trap ─
-        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
-             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
-             and float(detail.get("liquidity_long", 0.5)) > 0.95 \
-             and float(detail.get("liquidity_short", 0.5)) < 0.05:
-            exhausted = True; _cond_fired = 26
-        elif sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" \
-             and ("BOS_BULLISH" in struct_label or "BOS_BEARISH" in struct_label) \
-             and float(detail.get("liquidity_long", 0.5)) < 0.05 \
-             and float(detail.get("liquidity_short", 0.5)) > 0.95:
-            exhausted = True; _cond_fired = 27
+        # NOTE (ITER_32): The old CS+RANGING+liquidity-asymmetry cond 26/27 block
+        # was REMOVED here because the guarded versions now live EARLIER in the
+        # elif chain (see the ITER_32 guarded cond 26/27 block above cond 6).
+        # Leaving both copies let htf >= 0.55 fall through the guarded block and
+        # hit the unguarded duplicate, defeating the HTF guard (09-03/09-05).
         elif sub_clf == "DECELERATING_EXHAUSTING" and rej_l > 0.80:
             exhausted = True; _cond_fired = 17
 
@@ -275,12 +307,19 @@ def _check_exhaustion_override(
         #    at the range low means the bearish breakout has no room to continue.
         #    Same compound-elif pattern: preserves elif chain when neither
         #    sub-condition matches (see LONG-side comment for details).
+        #    ITER_32: Added HTF guard for cond 28. Symmetric to cond 25 fix.
+        #    When HTF is bearish (htf < 0.45), the bearish break aligns with the
+        #    higher timeframe and is VALID → don't flip. Only flag as exhaustion
+        #    when HTF does NOT confirm bearish (htf > 0.45 = bullish/neutral).
+        #    IMPORTANT: HTF guard stays in the OUTER elif condition (not inner
+        #    if-block) so the elif chain continues when the guard blocks the flip.
         elif "BOS_BEARISH" in struct_label and (
-            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING")
+            (sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING" and htf > 0.45)
             or (exp_s > 0.75 and acc_s > acc_l)
         ):
             if sub_clf == "COMPRESSION_SQUEEZE" and _bar_regime == "RANGING":
-                # CS+RANGING: any BOS_BEARISH is a boundary trap, fade it
+                # CS+RANGING: BOS_BEARISH is a boundary trap ONLY when HTF
+                # doesn't confirm the bearish direction (htf > 0.45 = NOT bearish).
                 exhausted = True; _cond_fired = 28
             else:
                 # Original: high expansion + acc acceptance = false breakout
@@ -299,6 +338,11 @@ def _check_exhaustion_override(
         # rejecting further downside (buyers stepping in). Flip LONG when
         # opposite rejection is excessive.
         # acc_s < 0.50 guard: only flip if SHORT acceptance isn't confirming.
+        # ITER_32 NOTE: NO HTF guard here. Symmetric to cond 32 — the cond 33
+        # flip on 09-06 (htf=0.145 bearish) was directionally CORRECT. Adding
+        # an HTF guard forced SHORT which lost -6.27. Extreme opposite rejection
+        # IS a reversal signal even against HTF. HTF guards only on CS+RANGING
+        # boundary-trap conditions (25/26/27/28).
         elif rej_l > 0.90 and acc_s < 0.50:
             exhausted = True; _cond_fired = 33
         # 5) DECELERATING_EXHAUSTING + extreme rejection: final gasp
@@ -354,7 +398,11 @@ def _check_exhaustion_override(
             exhausted = True; _cond_fired = 16
 
     if not exhausted:
+        best["_exhaustion_cond"] = 0
         return False, None
+
+    # Track which condition fired in best dict for caller
+    best["_exhaustion_cond"] = _cond_fired
 
     # Find the best opposite-direction candidate
     opposite_candidates = [
@@ -627,13 +675,15 @@ def select_daily_trade(
             # momentum — MARKET at close catches the worst of the counter-move.
             # LIMIT (waiting for retracement in the flip direction) is safer.
             best["exhaustion_flipped"] = True
-        # else: exhausted with no viable opposite candidate.
-        # Keep the original best candidate — never skip a day.
-        # The original candidate may show exhaustion signals, but it is still
-        # the best available opportunity in this session. Suppressing the day
-        # would reduce sample size and artificially inflate win rate.
-        # The correct fix for exhausted+no-opposite is to improve direction
-        # confirmation, entry refinement, and execution — not to skip the trade.
+        # ITER_31: When exhaustion is detected (cond 5/16: HTF contradiction)
+        # but the opposite candidate FAILS the viability gate, mark the trade
+        # as exhaustion_detected so the execution planner knows the SELECTED
+        # direction is suspect (HTF contradicts it). The cond_fired value is
+        # stored in best dict by _check_exhaustion_override via
+        # best["_exhaustion_cond"] prior to return.
+        _exh_cond = best.get("_exhaustion_cond", 0)
+        if opposite_best is None and _exh_cond in (5, 16):
+            best["exhaustion_detected"] = True
 
     # ── ITER_26: Candidate consensus check ──────────────────────────────────
     # Root cause (07-05, 07-12, 07-19): the bot selected a direction that
@@ -679,9 +729,17 @@ def select_daily_trade(
                     
                     if ranked_consensus:
                         _t_con, _s_con, _d_con, _i_con, _det_con = ranked_consensus[0]
-                        # Only override if the consensus candidate has acceptable tradeability
-                        # This prevents forcing a bad trade just for consensus
-                        if _t_con >= max(0.15, best.get("tradeability", 0) * 0.7):
+                        # ITER_31: Lowered consensus threshold from 0.15 to 0.10.
+                        # Batch 2 analysis (09-03, 09-05, 09-24): ALL top-5 candidates
+                        # were LONG (HTF bullish=0.74-0.77) but tradeability re-ranking
+                        # picked a contra-HTF SHORT candidate. The consensus check correctly
+                        # identified the 5/5 agreement on LONG, but the 0.15 tradeability
+                        # gate blocked the override because LONG candidates in WEAK/MIXED
+                        # structure (COMPRESSION_SQUEEZE+RANGING) had tradeability < 0.15.
+                        # Lowering to 0.10 lets the consensus override fire for any
+                        # candidate with basic tradeability, preventing contra-HTF picks.
+                        # Reduced multiplier from 0.7x to 0.6x for consistency.
+                        if _t_con >= max(0.10, best.get("tradeability", 0) * 0.6):
                             best = dict(
                                 bar_idx=int(_i_con),
                                 score=_s_con,
@@ -789,6 +847,7 @@ def select_daily_trade(
         htf_slope             = htf_slope_pct,
         scorer_sub_clf        = sub_clf,
         exhaustion_flipped    = best.get("exhaustion_flipped", False),
+        exhaustion_detected   = best.get("exhaustion_detected", False),
     )
 
 

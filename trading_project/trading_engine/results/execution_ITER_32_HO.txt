@@ -1,0 +1,52 @@
+
+════════════════════════════════════════════════════════════════════════
+EXECUTION PLANNER AUDIT
+════════════════════════════════════════════════════════════════════════
+
+── OVERVIEW ───────────────────────────────────────────────────────────
+  Total opportunities    : 159
+  Filled                 : 122
+  Missed (limit/stop)    : 14
+  Unfilled (session end) : 23
+  Capture rate           : 76.7%
+
+── MARKET ORDERS (n=52) ─────────────────────────────────
+  Win rate            : 69.23%
+  Avg PnL             : 10.4403
+  Total PnL           : 542.8946
+  Avg entry efficiency: 0.9955
+
+── LIMIT ORDERS (n=94) ─────────────────────────────────
+  Fill rate           : 60.64%
+  Win rate (filled)   : 63.16%
+  Missed rate         : 14.89%
+  Avg missed PnL      : 9.7323 (136.2521 total)
+  Avg entry improve.  : 2.6228
+  Avg fill delay      : 4.0 bars
+  Avg entry efficiency: 1.1733
+  Avg PnL (filled)    : 8.8791
+  Total PnL           : 506.1106
+
+── STOP ORDERS (n=13) ─────────────────────────────────
+  Trigger rate        : 100.0%
+  Win rate (triggered): 61.54%
+  False breakout rate : 30.77%
+  Missed rate         : 0.0%
+  Avg confirm. dist   : 1.5131
+  Avg PnL             : 11.5784
+  Total PnL           : 150.5196
+
+── OVERALL ────────────────────────────────────────────────────────────
+  Total PnL (filled)    : 1199.5249
+  Avg PnL per trade     : 9.8322
+  Avg entry quality     : 1.0577
+  Left on table (missed): 136.2521
+
+── OPTIMIZER DIAGNOSES ────────────────────────────────────────────────
+  ▸ EXCELLENT ENTRY QUALITY: avg efficiency 1.06 (limit orders beating market)
+  ▸ BEST EV EXECUTION TYPE: STOP (11.5784 avg PnL)
+  ▸ OPPORTUNITY CAPTURE RATE: 76.7%
+
+  EV by type: MARKET=10.4403  LIMIT=8.8791  STOP=11.5784
+  Best EV type: STOP
+════════════════════════════════════════════════════════════════════════
