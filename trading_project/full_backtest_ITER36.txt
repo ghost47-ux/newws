@@ -1,0 +1,125 @@
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+
+[BACKTEST] ITER_36_FULL_IS: 2024-01-01 -> 2025-06-30
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-01-01 -> 2025-06-30
+============================================================
+Primary TF: 35956 bars  [2024-01-02 10:00:00+00:00 -> 2025-06-30 23:45:00+00:00]
+HTF:        8934 bars  [2024-01-01 23:00:00+00:00 -> 2025-06-30 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+  35956 bars loaded and processed.
+  Running opportunity scorer across 465 trading days ...
+  Done. 437 trades across 465 days.
+========================================================================
+DYNAMIC OPPORTUNITY SCORING ENGINE — ITERATION AUDIT
+Label  : ITER_36_FULL_IS
+Period : 2024-01-01 to 2025-06-30
+Opportunities: 437  (filled=361, missed=51, unfilled=25)
+  Filled:  standard=244, forced=114, degenerate=3
+TP src : structural=45, rr_fallback=316
+========================================================================
+
+?? HYPOTHESIS ?????????????????????????????????????????????????????????
+(none recorded)
+
+?? EDIT MADE ???????????????????????????????????????????????????????????
+(baseline run)
+
+?? PERFORMANCE SUMMARY ?????????????????????????????????????????????????
+  [All        ]  n= 361  WR=82.27%  Exp=7.1845  AvgW=12.726  AvgL=-18.5315  TotalPnL=2593.5954  MaxDD=-198.4091  Sharpe=4.563
+  [Standard   ]  n= 244  WR=82.79%  Exp=9.6339  AvgW=16.4583  AvgL=-23.1882  TotalPnL=2350.6623  MaxDD=-198.4091  Sharpe=5.218
+  [Forced     ]  n= 114  WR=83.33%  Exp=2.2381  AvgW=4.7899  AvgL=-10.521  TotalPnL=255.1425  MaxDD=-51.68  Sharpe=3.566
+  [Degenerate ]  n=   3  WR=0.0%  Exp=-4.0698  AvgW=0.0  AvgL=-4.0698  TotalPnL=-12.2095  MaxDD=-12.2095  Sharpe=-43.225
+
+?? TIER BREAKDOWN ??????????????????????????????????????????????????????
+  [Tier-A  ]  n=  88  WR=80.68%  Exp=19.8437  TotalPnL=1746.2414
+  [Tier-B  ]  n= 156  WR=83.97%  Exp=3.8745  TotalPnL=604.421
+  [Tier-C  ]  n= 117  WR=81.2%  Exp=2.0764  TotalPnL=242.9331
+
+?? RR-FALLBACK TP BUCKET ???????????????????????????????????????????????
+  [RR-Fallback]  n= 316  WR=85.13%  Exp=6.9153  TotalPnL=2185.2387
+
+?? SETUP SCENARIO BREAKDOWN ????????????????????????????????????????????
+[... full report written to C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\summary_ITER_36_FULL_IS.txt ...]
+  Total trades: 361
+  Win rate: 82.27%  Total PnL: 2593.5954
+[Saved] C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\summary_ITER_36_FULL_IS.txt
+[Saved] C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\trades_ITER_36_FULL_IS.csv
+
+[BACKTEST] ITER_36_FULL_HO: 2025-07-01 -> 2026-01-01
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2025-07-01 -> 2026-01-01
+============================================================
+Primary TF: 14680 bars  [2025-07-01 00:00:00+00:00 -> 2026-01-01 23:45:00+00:00]
+HTF:        2237 bars  [2025-07-01 00:00:00+00:00 -> 2026-01-01 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+  14680 bars loaded and processed.
+  Running opportunity scorer across 159 trading days ...
+  Done. 159 trades across 159 days.
+========================================================================
+DYNAMIC OPPORTUNITY SCORING ENGINE — ITERATION AUDIT
+Label  : ITER_36_FULL_HO
+Period : 2025-07-01 to 2026-01-01
+Opportunities: 159  (filled=133, missed=12, unfilled=14)
+  Filled:  standard=109, forced=22, degenerate=2
+TP src : structural=14, rr_fallback=119
+========================================================================
+
+?? HYPOTHESIS ?????????????????????????????????????????????????????????
+(none recorded)
+
+?? EDIT MADE ???????????????????????????????????????????????????????????
+(baseline run)
+
+?? PERFORMANCE SUMMARY ?????????????????????????????????????????????????
+  [All        ]  n= 133  WR=72.18%  Exp=9.3911  AvgW=27.3369  AvgL=-37.1709  TotalPnL=1249.0207  MaxDD=-467.6215  Sharpe=2.774
+  [Standard   ]  n= 109  WR=72.48%  Exp=10.1401  AvgW=30.2846  AvgL=-42.907  TotalPnL=1105.274  MaxDD=-467.6215  Sharpe=2.744
+  [Forced     ]  n=  22  WR=68.18%  Exp=3.5764  AvgW=11.1197  AvgL=-12.5878  TotalPnL=78.6813  MaxDD=-49.5072  Sharpe=3.118
+  [Degenerate ]  n=   2  WR=100.0%  Exp=32.5327  AvgW=32.5327  AvgL=0.0  TotalPnL=65.0654  MaxDD=0.0  Sharpe=91.693
+
+?? TIER BREAKDOWN ??????????????????????????????????????????????????????
+  [Tier-A  ]  n=  57  WR=71.93%  Exp=15.3148  TotalPnL=872.9445
+  [Tier-B  ]  n=  52  WR=73.08%  Exp=4.4679  TotalPnL=232.3295
+  [Tier-C  ]  n=  24  WR=70.83%  Exp=5.9894  TotalPnL=143.7467
+
+?? RR-FALLBACK TP BUCKET ???????????????????????????????????????????????
+  [RR-Fallback]  n= 119  WR=76.47%  Exp=11.3169  TotalPnL=1346.7125
+
+?? SETUP SCENARIO BREAKDOWN ????????????????????????????????????????????
+[... full report written to C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\summary_ITER_36_FULL_HO.txt ...]
+  Total trades: 133
+  Win rate: 72.18%  Total PnL: 1249.0207
+[Saved] C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\summary_ITER_36_FULL_HO.txt
+[Saved] C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\results\trades_ITER_36_FULL_HO.csv
+[Log] Iteration recorded: ITER_36_FULL

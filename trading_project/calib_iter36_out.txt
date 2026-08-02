@@ -1,0 +1,68 @@
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-07-21 -> 2024-10-16
+============================================================
+Primary TF: 5754 bars  [2024-07-22 08:00:00+00:00 -> 2024-10-16 23:45:00+00:00]
+HTF:        1449 bars  [2024-07-21 22:00:00+00:00 -> 2024-10-16 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+=== ALL TRADES: stop/TP geometry (both sets) ===
+date       dir    bar  sub                main_reg            stopA    tpA timing | outcome          pnl   mfeA
+2024-08-26 SHORT  3888 COMPRESSION_SQUEEZE ?                    1.74   0.66   0.75 | TP              0.99   1.35
+2024-08-27 LONG   3988 COMPRESSION_SQUEEZE ?                    0.50   0.19   0.90 | MISSED_OPPORTUNITY    0.00   0.00
+2024-08-28 LONG   4108 ACCELERATING       ?                    1.32   1.25   0.65 | UNFILLED        0.00   0.00
+2024-08-29 LONG   4198 COMPRESSION_SQUEEZE ?                    3.84   1.46   0.65 | TP             10.12   2.08
+2024-08-30 SHORT  4260 COMPRESSION_SQUEEZE ?                    3.13   1.19   0.75 | TP              3.28   1.37
+2024-09-02 LONG   4377 COMPRESSION_SQUEEZE ?                    2.66   1.01   0.65 | TP              4.14   2.23
+2024-09-03 LONG   4436 COMPRESSION_SQUEEZE ?                    2.98   1.13   0.90 | TP              6.83   2.54
+2024-09-04 SHORT  4546 COMPRESSION_SQUEEZE ?                    3.26   1.24   0.65 | TP              4.65   1.25
+2024-09-05 LONG   4640 COMPRESSION_SQUEEZE ?                    3.93   1.49   0.65 | TP              6.51   3.16
+2024-09-06 LONG   4716 COMPRESSION_SQUEEZE ?                    7.69   2.92   0.85 | UNFILLED        0.00   0.00
+2024-09-07 LONG   4785 RESUMPTION         ?                    7.15  13.86   0.10 | TP             15.14  14.09
+2024-09-09 LONG   4814 COMPRESSION_SQUEEZE ?                    3.95   1.50   0.85 | TP              7.35   2.11
+2024-09-10 LONG   4888 BALANCED_ROTATION  ?                    6.96   3.48   0.75 | TP             13.53   3.88
+2024-09-11 LONG   4983 COMPRESSION_SQUEEZE ?                    9.25   3.51   0.75 | TP              8.83   6.11
+2024-09-12 LONG   5108 COMPRESSION_SQUEEZE ?                    2.69   1.02   0.65 | TP              5.90   2.04
+2024-09-13 LONG   5164 BALANCED_ROTATION  ?                   10.91   5.46   0.75 | TP             45.74   5.91
+2024-09-16 LONG   5252 COMPRESSION_SQUEEZE ?                    7.87   2.99   0.75 | TP             12.83   4.07
+2024-09-17 SHORT  5348 COMPRESSION_SQUEEZE ?                    2.42   0.92   0.75 | TP              4.46   1.38
+2024-09-18 LONG   5452 COMPRESSION_SQUEEZE ?                    6.42   2.44   0.85 | TP              3.70   4.05
+2024-09-19 LONG   3981 ACCELERATING       ?                   10.61   8.74   0.65 | UNFILLED        0.00   0.00
+2024-09-20 LONG   4050 COMPRESSION_SQUEEZE ?                   18.78  18.78   0.75 | TP             36.20  19.86
+2024-09-21 SHORT  4126 COMPRESSION_SQUEEZE ?                    2.41   0.92   0.10 | TP              0.65   0.69
+2024-09-23 SHORT  4165 COMPRESSION_SQUEEZE ?                    3.20   1.22   0.65 | TP              2.10   1.58
+2024-09-24 LONG   4248 COMPRESSION_SQUEEZE ?                    5.95   2.26   0.85 | SL             -9.86   1.54
+2024-09-25 SHORT  4326 BALANCED_ROTATION  ?                    2.06   1.03   0.75 | MISSED_OPPORTUNITY    0.00   0.00
+2024-09-26 LONG   4439 COMPRESSION_SQUEEZE ?                    5.56   2.11   0.65 | TP              3.32   2.81
+2024-09-27 SHORT  4519 BALANCED_ROTATION  ?                    3.02   1.51   0.85 | TP              9.48   2.25
+2024-09-30 SHORT  4608 BALANCED_ROTATION  ?                    6.27   3.13   0.90 | TP             13.17   4.49
+2024-10-01 LONG   4706 COMPRESSION_SQUEEZE ?                    7.37   2.80   0.85 | MISSED_OPPORTUNITY    0.00   0.00
+2024-10-02 LONG   4818 COMPRESSION_SQUEEZE ?                    3.33   1.27   0.65 | TP              7.32   2.04
+2024-10-03 SHORT  4884 COMPRESSION_SQUEEZE ?                    3.70   1.41   0.90 | MISSED_OPPORTUNITY    0.00   0.00
+2024-10-04 SHORT  4984 COMPRESSION_SQUEEZE ?                    0.75   0.29   0.85 | SL             -1.08   0.16
+2024-10-05 LONG   5046 BALANCED_ROTATION  ?                    6.58   3.29   0.10 | SL            -22.93   3.31
+2024-10-07 SHORT  5091 BALANCED_ROTATION  ?                    0.75   0.38   0.65 | MISSED_OPPORTUNITY    0.00   0.00
+2024-10-08 LONG   5173 COMPRESSION_SQUEEZE ?                    3.88   1.48   0.65 | SL             -6.00   0.44
+2024-10-09 SHORT  5265 BALANCED_ROTATION  ?                    2.02   1.01   0.65 | TP              3.18   1.36
+2024-10-10 LONG   5343 COMPRESSION_SQUEEZE ?                    3.09   1.17   0.85 | TP              2.95   1.59
+2024-10-11 LONG   5439 TRENDING           ?                    9.95   9.95   0.85 | TP             55.93  10.65
+2024-10-14 SHORT  5525 ACCELERATING       ?                    7.22   6.39   0.90 | SL            -17.97  -0.04
+
+=== Truncated sessions: timing/rejection/outcome ===
+  2024-09-07 LONG bar=4785 timing=0.1 rej_l=0.06 rej_s=0.79 out=TP pnl=15.14
+  2024-10-05 LONG bar=5046 timing=0.1 rej_l=0.85 rej_s=0.09 out=SL pnl=-22.93
+  2024-09-21 SHORT bar=4126 timing=0.1 rej_l=0.50 rej_s=0.75 out=TP pnl=0.65

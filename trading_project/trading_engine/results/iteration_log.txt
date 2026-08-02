@@ -243,3 +243,11 @@ In-sample:  n=?  WR=?%  Exp=?  MaxDD=?
 Holdout:    n=122  WR=65.57%  Exp=9.8322  MaxDD=-415.5523
 Decision:   KEPT
 
+------------------------------------------------------------
+ITERATION: ITER_36_FULL
+Hypothesis: 
+Edit:       
+In-sample:  n=361  WR=82.27%  Exp=7.1845  MaxDD=-198.4091
+Holdout:    n=133  WR=72.18%  Exp=9.3911  MaxDD=-467.6215
+Decision:   KEPT
+

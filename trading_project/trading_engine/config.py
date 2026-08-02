@@ -393,6 +393,11 @@ DECISION = dict(
     sl_atr_mult         = 1.5,     # SL = entry ± atr * mult (when no structural level)
     sl_min_dist_atr     = 0.75,    # minimum SL distance (ITER_25: 0.5→0.75)
     sl_max_dist_atr     = 3.0,     # reject trade if SL too wide (risk filter)
+    sl_cap_trigger_atr  = 4.0,     # ITER_36: only cap CS+RANGING TP when raw stop > 4 ATR
+    sweep_sl_min_atr    = 2.5,     # ITER_36: min SL distance on sweep+reclaim bars
+                                   # (the retest of the swept level is expected;
+                                   # a stop inside the swept zone is noise-stopped
+                                   # before the thesis develops)
     sl_structure_buffer = 0.25,    # ATR buffer beyond structural level
 
     # Take profit

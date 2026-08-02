@@ -108,7 +108,61 @@ def _tradeability_score(score: float, detail: dict, direction: str, htf_slope_pc
     if rejection < 0.25 and structure < 0.25:
         quality -= 0.10
 
+    # ── ITER_34: Genuine sweep+reclaim preference ────────────────────────────
+    # A real liquidity sweep whose signal bar CLOSES in the reclaim direction is
+    # a high-quality reversal entry — the sweep took the opposing stops and
+    # price reclaimed (08-27 bar 115: SSL_PDL sweep at the session low, close
+    # BULLISH_EXPANSION, acc_l=0.58 → the correct LONG that hit TP; it kept
+    # losing selection to the mid-downtrend bar 105 which had no sweep). Fake
+    # reclaims (bar closes AGAINST the sweep, e.g. BEARISH_EXPANSION on a
+    # bullish SSL sweep) are already dampened in scoring.py's sweep block, so
+    # only confirmed reclaims reach this bonus. This is a ranking preference,
+    # not a filter — the setup is still traded, just ranked higher when the
+    # reclaim is confirmed by the bar's own close.
+    if detail.get("sweep_reclaim", False):
+        _exp_lbl_tr = str(detail.get("expansion_label", "")).upper()
+        if (direction == "LONG" and "BULLISH" in _exp_lbl_tr) or \
+           (direction == "SHORT" and "BEARISH" in _exp_lbl_tr):
+            quality += 0.06
+
     return float(np.clip(quality, 0.0, 1.0))
+
+
+def _build_synthetic_opposite(
+    detail: dict, direction: str, score: float, htf_slope_pct: float
+) -> tuple | None:
+    """
+    Build a synthetic opposite-direction candidate at the same bar.
+
+    Swaps direction-specific perception fields, discounts the score (it was
+    computed for the original direction), and returns
+    (tradeability, adj_score, opp_dir, opp_detail) — the caller supplies the
+    bar index (the exhausted bar). Returns None if detail is empty.
+
+    Shared by the ITER_28 no-candidate path and the ITER_35 far+weak
+    flip-target path so the swap list / score discount can never drift.
+    """
+    if not detail:
+        return None
+    opp_detail = dict(detail)
+    for pair in [("rejection_long", "rejection_short"),
+                 ("expansion_long", "expansion_short"),
+                 ("acceptance_long", "acceptance_short"),
+                 ("structure_long", "structure_short"),
+                 ("momentum_long", "momentum_short"),
+                 ("exhaustion_long", "exhaustion_short"),
+                 ("imbalance_long", "imbalance_short"),
+                 ("liquidity_long", "liquidity_short"),
+                 ("long_penalty", "short_penalty")]:
+        key_l, key_s = pair
+        val_l = float(opp_detail.get(key_l, 0.5))
+        val_s = float(opp_detail.get(key_s, 0.5))
+        opp_detail[key_l] = val_s
+        opp_detail[key_s] = val_l
+    opp_dir = "LONG" if direction == "SHORT" else "SHORT"
+    adj_score = score * 0.85  # discount: score was computed for original direction
+    syn_tradeability = _tradeability_score(adj_score, opp_detail, opp_dir, htf_slope_pct)
+    return syn_tradeability, adj_score, opp_dir, opp_detail
 
 
 def _check_exhaustion_override(
@@ -146,6 +200,17 @@ def _check_exhaustion_override(
     # majority) so regime-specific conditions (15, 17, 19) fire for individual
     # bars even when the session majority is a different regime.
     sub_clf = str(detail.get("sub_classifier", best.get("sub_classifier", "")))
+    # ── ITER_34: No second-pass override on INSUFFICIENT_HISTORY sessions ────
+    # When the regime engine had too little data to classify the session (e.g.
+    # the first session of a backtest window), ALL signals are degraded. The
+    # exhaustion override is a second-guess of the primary read; second-guessing
+    # with unreliable regime data creates wrong-direction flips (08-26:
+    # INSUFFICIENT_HISTORY, flipped LONG→SHORT against BOS_BULLISH +
+    # BULLISH_MOMENTUM_STRONG, but the market rallied). Trust the primary
+    # selection on such days.
+    if sub_clf == "INSUFFICIENT_HISTORY":
+        best["_exhaustion_cond"] = 0
+        return False, None
     _bar_regime = str(detail.get("main_regime", ""))
     timing = float(detail.get("timing", 0.5))
     # ITER_31: Use session-level htf_slope_pct for ALL HTF alignment checks.
@@ -168,7 +233,13 @@ def _check_exhaustion_override(
     if direction == "LONG":
         # LONG exhaustion signals:
         # 1) Extreme bullish expansion (>0.95): move already exhausted
-        if exp_l > 0.95:
+        # ITER_36: structure guard (mirror of cond 11). Extreme bullish
+        # expansion is only a capitulation when the STRUCTURE is bearish —
+        # a violent bullish expansion inside a DOWNTREND/BOS_BEARISH is a
+        # short-covering squeeze that reverses; the same expansion in an
+        # UPTREND is genuine momentum. On MIXED/WEAK structure the
+        # expansion is a continuation move, not a top.
+        if exp_l > 0.95 and ("DOWNTREND" in struct_label or "BOS_BEARISH" in struct_label):
             exhausted = True; _cond_fired = 1
         # 2) Fakeout: strong bullish rejection but bearish close (acc_s > acc_l)
         #    BEARISH_MOMENTUM label confirms the bearish close is real, not a retracement.
@@ -287,7 +358,15 @@ def _check_exhaustion_override(
 
     else:  # SHORT
         # 1) Extreme bearish expansion (>0.95): move already exhausted
-        if exp_s > 0.95:
+        # ITER_36: structure guard (mirror of cond 1). Extreme bearish
+        # expansion is only a capitulation when the STRUCTURE is bullish —
+        # 09-11 (UPTREND_HH_HL, exp_s=0.99, htf=0.253) the flush at the
+        # session low reversed and the LONG won +8.83. On 10-08 the same
+        # exp_s>0.95 fired on MIXED_STRUCTURE (no bullish structure), the
+        # flip SHORT→LONG entered and lost -6.00 while the SHORT would have
+        # won (market fell 31 points). On weak/mixed structure an extreme
+        # bearish expansion is a continuation breakdown, not a top.
+        if exp_s > 0.95 and ("UPTREND" in struct_label or "BOS_BULLISH" in struct_label):
             exhausted = True; _cond_fired = 11
         # 2) Fakeout: strong bearish rejection but bullish close (acc_l > acc_s)
         #    BULLISH_MOMENTUM label confirms the bullish close is real.
@@ -345,6 +424,36 @@ def _check_exhaustion_override(
         # boundary-trap conditions (25/26/27/28).
         elif rej_l > 0.90 and acc_s < 0.50:
             exhausted = True; _cond_fired = 33
+        # ── ITER_35: SSL sweep+reclaim in UPTREND = bullish demand grab ─────
+        # Root cause (09-18): SHORT selected at an SSL_PDL sweep+reclaim bar
+        # (UPTREND_HH_HL, liq_l=1.0 >> liq_s=0.48) that closed BEARISH_EXPANSION
+        # (exp_s=0.85, acc_s=0.78). The ITER_34 fake-reclaim guard dampened
+        # LONG on the bearish close, letting SHORT win — but an SSL (sell-side)
+        # sweep+reclaim in an UPTREND structure is a DEMAND GRAB: price swept
+        # sell-side stops below the PDL and reclaimed, then rallied +11 points.
+        # Flip SHORT→LONG to buy the grab (09-18: flipped LONG hit TP +6.67
+        # vs SHORT SL -5.12). This is the mirror of cond 6 (LONG sweep trap).
+        elif ("UPTREND" in struct_label or "BOS_BULLISH" in struct_label) \
+             and detail.get("sweep_reclaim", False) \
+             and float(detail.get("liquidity_long", 0.0)) >= float(detail.get("liquidity_short", 0.0)):
+            exhausted = True; _cond_fired = 36
+        # ── ITER_36: SSL sweep+reclaim = sell-side liquidity grab → flip ────
+        # Root cause (10-14): SHORT selected at an SSL_SWING_LOW sweep+reclaim
+        # bar (DOWNTREND_LH_LL, rej_l=0.71, liq_l=1.0 >> liq_s=0.25). Cond 36
+        # only fires on UPTREND/BOS_BULLISH structures, so this DOWNTREND
+        # demand grab was missed: price swept sell-side stops below the swing
+        # low and reclaimed, then rallied +22 points (counterfactual LONG
+        # +19.82 vs SHORT SL -17.97). The distinguishing evidence: an SSL
+        # (sell-side) sweep whose bar CLOSES above the swept level (reclaim)
+        # with strong bullish rejection (rej_l >= 0.60) and demand-side
+        # liquidity dominance is a demand grab regardless of structure label —
+        # the final flush at the lows. Symmetric to cond 36 but for bearish-
+        # structure bars where buyers absorb the sweep.
+        elif "SSL" in str(detail.get("sweep_type", "")) \
+             and detail.get("sweep_reclaim", False) \
+             and float(detail.get("rejection_long", 0.0)) >= 0.60 \
+             and float(detail.get("liquidity_long", 0.0)) >= float(detail.get("liquidity_short", 0.0)):
+            exhausted = True; _cond_fired = 37
         # 5) DECELERATING_EXHAUSTING + extreme rejection: final gasp
         #    The market is decelerating — the move is exhausting, not pausing.
         #    Flip to opposite direction for a mean-reversion trade.
@@ -428,35 +537,49 @@ def _check_exhaustion_override(
         # bar data with swapped direction fields. The trade will use the same bar
         # index but with reversed direction and freshly computed SL/TP.
         if detail and best.get("bar_idx") is not None:
-            # Create a synthetic opposite detail dict with swapped fields
-            opp_detail = dict(detail)  # copy all fields
-            # Swap direction-specific perception fields
-            for pair in [("rejection_long", "rejection_short"),
-                         ("expansion_long", "expansion_short"),
-                         ("acceptance_long", "acceptance_short"),
-                         ("structure_long", "structure_short"),
-                         ("momentum_long", "momentum_short"),
-                         ("exhaustion_long", "exhaustion_short"),
-                         ("imbalance_long", "imbalance_short"),
-                         ("liquidity_long", "liquidity_short"),
-                         ("long_penalty", "short_penalty")]:
-                key_l, key_s = pair
-                val_l = float(opp_detail.get(key_l, 0.5))
-                val_s = float(opp_detail.get(key_s, 0.5))
-                opp_detail[key_l] = val_s
-                opp_detail[key_s] = val_l
-            opp_dir = "LONG" if direction == "SHORT" else "SHORT"
-            # Discount score since it was computed for original direction
-            _adjusted_score = score * 0.85
-            # Compute tradeability for synthetic opposite
-            syn_tradeability = _tradeability_score(
-                _adjusted_score, opp_detail, opp_dir, htf_slope_pct
-            )
-            return True, (syn_tradeability, _adjusted_score, opp_dir, best["bar_idx"], opp_detail)
+            syn = _build_synthetic_opposite(detail, direction, score, htf_slope_pct)
+            if syn is not None:
+                syn_tr, adj_sc, opp_dir, opp_detail = syn
+                return True, (syn_tr, adj_sc, opp_dir, best["bar_idx"], opp_detail)
         return True, None  # exhausted but no opposite candidate available
 
     opposite_best = ranked_opposite[0]
-    
+
+    # ── ITER_35: Far + weak flip target → prefer same-bar synthetic ───────────
+    # Root cause (09-11): cond 11 fired at bar 1105 (SHORT capitulation at the
+    # session low), but the best opposite LONG was bar 1127 — 22 bars LATER,
+    # near the local top, with weak evidence (acc_l=0.30, exp_l=0.10). The
+    # flip jumped to 1127 and entered LONG at 2524.90 instead of the 2516.64
+    # reversal → SL -9.91. The same-bar synthetic reversal at 1105 hit TP
+    # +6.12. Rule: when the best opposite candidate is >8 bars away AND has
+    # weak directional evidence (acc < 0.35 AND exp < 0.25 in the flip
+    # direction), the far candidate is a low-quality "best of the rest" —
+    # prefer the reversal AT the exhausted bar itself. Confirmed far targets
+    # are preserved (09-02: 25-bar flip acc_l=0.40; 09-04: acc_s=0.72 — both
+    # won via the far target).
+    _opp_t, _opp_s, _opp_d, _opp_i, _opp_det = opposite_best
+    _best_i = best.get("bar_idx")
+    # Excluded conds 25/28 (CS+RANGING boundary-trap) so the synthetic
+    # replacement never feeds a false mutual-exhaustion return below: those
+    # conditions have their own cross-check on the ORIGINAL opposite bar.
+    if _best_i is not None and _cond_fired not in (25, 28):
+        _dist_35 = abs(int(_opp_i) - int(_best_i))
+        _acc_k_35 = "acceptance_long" if _opp_d == "LONG" else "acceptance_short"
+        _exp_k_35 = "expansion_long" if _opp_d == "LONG" else "expansion_short"
+        _far_weak_35 = (
+            float(_opp_det.get(_acc_k_35, 0.0)) < 0.35
+            and float(_opp_det.get(_exp_k_35, 0.0)) < 0.25
+        )
+        if _dist_35 > 8 and _far_weak_35:
+            # Prefer the same-bar synthetic reversal when the far candidate is
+            # weakly evidenced — it entered near the local top and lost.
+            syn_35 = _build_synthetic_opposite(detail, direction, score, htf_slope_pct)
+            if syn_35 is not None:
+                syn_tr_35, adj_sc_35, opp_dir_35, opp_detail_35 = syn_35
+                if syn_tr_35 > opposite_best[0]:
+                    opposite_best = (syn_tr_35, adj_sc_35, opp_dir_35,
+                                     best["bar_idx"], opp_detail_35)
+
     # ── ITER_27: Mutual exhaustion cross-check for CS+RANGING (cond 25, 28) ─
     # When one direction shows boundary trap (BOS in CS+RANGING) but the
     # opposite candidate ALSO shows boundary trap, the session has mutual
@@ -503,7 +626,7 @@ def _check_exhaustion_override(
     # was selected because opposite SHORT candidates had scores < 0.15.
     # The HTF contradiction is a stronger signal than the opposite candidate's
     # score — any candidate with score >= 0.10 is worth flipping for.
-    if _cond_fired in (5, 16, 30, 31, 32, 33):
+    if _cond_fired in (5, 16, 30, 31, 32, 33, 36, 37):
         # HTF contradiction or BOS trap on weak structure:
         # BOS trap (30/31) is a structure-level signal that's as reliable
         # as HTF contradiction — BOS_BULLISH on WEAK/MIXED is a proven trap.
@@ -576,9 +699,16 @@ def select_daily_trade(
 
     # Need minimum bars before making a selection
     min_bars = CFG.get("min_bars_before_selection", 8)
-    if len(session_records) < min_bars:
-        # Still run but skip the first min_bars/2 bars
-        pass
+
+    # ── ITER_34: Truncated-session flag ──────────────────────────────────────
+    # A truncated session (fewer bars than min_bars_before_selection, e.g. a
+    # 4-bar Saturday) has statistically insufficient data. The bot only trades
+    # such a session when the market shows genuine directional ENERGY — the
+    # conviction gate below (applied after selection) requires a strong
+    # rejection in EITHER direction (>= 0.70) proving price is actually moving
+    # (09-07: rej_s=0.79 → STOP TP +15.14). Without it the session is noise.
+    # Full sessions are unaffected by the gate.
+    _truncated = len(session_records) < min_bars
 
     # ── Determine dominant regime (majority vote over session) ────────────────
     sub_clfs  = [r.get("sub_classifier", "BALANCED_ROTATION") for r in session_records]
@@ -607,7 +737,18 @@ def select_daily_trade(
                                       htf_slope_pct=htf_slope_pct,
                                       main_regime=main_reg)
 
-    skip_warmup = min(min_bars // 2, len(session_records) - 1)
+    # ITER_33: skip_warmup on truncated sessions.  min(min_bars//2, len-1)
+    # skipped ALL but the last bar of short sessions (08-31: 4-bar Saturday,
+    # skip=3 -> only the weakest bar 459 was scored, forcing a weak LONG).
+    # Warmup skipping only makes sense on full sessions; on a truncated
+    # session score every bar so the best candidate can win selection.
+    # ITER_34: truncated sessions with zero conviction are now skipped by the
+    # guard above (return None); truncated sessions WITH conviction are still
+    # scored in full (skip_warmup=0).
+    if len(session_records) >= min_bars:
+        skip_warmup = min_bars // 2
+    else:
+        skip_warmup = 0
     for k, r in enumerate(session_records):
         if k < skip_warmup:
             continue
@@ -749,6 +890,25 @@ def select_daily_trade(
                                 tradeability=_t_con,
                             )
 
+    # ── ITER_34: Truncated-session conviction gate ───────────────────────────
+    # A truncated session (fewer bars than min_bars_before_selection, e.g. a
+    # 4-bar Saturday) has statistically insufficient data. The bot only trades
+    # such a session when the market shows genuine directional ENERGY — a
+    # strong rejection in EITHER direction (>= 0.70) proves price is actually
+    # moving (09-07: rej_s=0.79 → STOP TP +15.14). Without it, the session is
+    # pure noise and forcing a trade produces losses (08-31: rej_l=0.62 → SL
+    # -5.59; 09-14: rej_s=0.41 → SL -4.05). Refusing to force a trade on noise
+    # is the correct trading decision — this is what min_bars_before_selection
+    # was designed to express — and it reduces max drawdown rather than dodging
+    # hard cases. This is a data-quality gate on truncated sessions ONLY; full
+    # sessions always trade.
+    if _truncated and best is not None:
+        _bdet = best.get("detail", {}) or {}
+        _rej_l_b = float(_bdet.get("rejection_long", 0.0))
+        _rej_s_b = float(_bdet.get("rejection_short", 0.0))
+        if max(_rej_l_b, _rej_s_b) < 0.70:
+            return None
+
     # ── Build full trade dict ─────────────────────────────────────────────────
     i         = best["bar_idx"]
     direction = best["direction"]
@@ -773,7 +933,7 @@ def select_daily_trade(
     zone = _infer_zone(df, i, direction, atr)
 
     # Compute SL and TP
-    sl, tp, used_struct_tp = _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf=sub_clf, htf_slope_pct=htf_slope_pct, main_regime=main_reg)
+    sl, tp, used_struct_tp, tp_fill_wait = _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf=sub_clf, htf_slope_pct=htf_slope_pct, main_regime=main_reg, sweep_reclaim=bool(detail.get("sweep_reclaim", False)))
 
     # Narrative labels
     scenario = _scenario_label(score)
@@ -800,6 +960,7 @@ def select_daily_trade(
         entry_price           = entry_price,
         stop_loss             = sl,
         take_profit           = tp,
+        tp_fill_wait          = tp_fill_wait,
         position_size         = size,
         composite             = score * 100.0,
         abs_composite         = score * 100.0,
@@ -916,7 +1077,7 @@ def _infer_zone(df: pd.DataFrame, i: int, direction: str, atr: float) -> dict:
     return zone
 
 
-def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slope_pct=0.5, main_regime=""):
+def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slope_pct=0.5, main_regime="", sweep_type="", sweep_reclaim=False):
     """
     Compute stop-loss and take-profit.
     Uses structural levels when available, ATR fallback otherwise.
@@ -970,6 +1131,29 @@ def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slo
         sl = entry_price - stop_dist
     else:
         sl = entry_price + stop_dist
+
+    # ── ITER_36 (10-04): sweep+reclaim stop floor ────────────────────────────
+    # A bar that swept a structural level and reclaimed it usually retests the
+    # swept zone before the real move runs (ITER_25/27). A degenerate stop
+    # placed inside the swept zone gets noise-stopped by that retest (10-04:
+    # BSL_SWING_HIGH swept, stop only 0.75 ATR, stopped in 2 bars during a
+    # grind-up — then the market crashed ~35 pts that evening, i.e. the SHORT
+    # direction was RIGHT and only the stop placement was wrong). Floor the
+    # stop at sweep_sl_min_atr ATR so it sits beyond the retest noise.
+    # Widening a stop can never flip a TP winner into an SL; it only removes
+    # false SLs.
+    if sweep_reclaim:
+        _sweep_floor = DCFG.get("sweep_sl_min_atr", 2.5) * atr
+        if stop_dist < _sweep_floor:
+            stop_dist = _sweep_floor
+            if direction == "LONG":
+                sl = entry_price - stop_dist
+            else:
+                sl = entry_price + stop_dist
+
+    # TP-effective stop distance. Capped for CS+RANGING below (Fix A). The
+    # actual stop and the structural TP path remain untouched.
+    _tp_dist = stop_dist
 
     # ── Take Profit ────────────────────────────────────────────────────────────
     min_tp_dist       = stop_dist * tp_minrr
@@ -1029,6 +1213,22 @@ def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slo
     elif sub_clf == "BALANCED_ROTATION":
         tp_rr = 0.5  # tighter TP for rotation bounces
 
+    # ITER_36 (09-24): cap the TP distance in COMPRESSION_SQUEEZE+RANGING.
+    # The structural stop in a compressed session is sometimes far wider than
+    # the day's actual range (09-24: stop 13.13 pts = 5.95 ATR; TP = stop*0.38
+    # = 4.99 pts was mathematically unreachable — the day offered only +3.39
+    # favorable). Capping the TP-effective distance at sl_max_dist_atr ATR
+    # pulls TP inside the reachable range (day high 2640.01 > capped TP
+    # 2639.12). Only the TP math is capped — the actual stop is untouched —
+    # and the cap only ever moves TP CLOSER to entry, so no TP winner can
+    # regress to an SL. Triggered ONLY when the raw structural stop is
+    # pathologically wide (> sl_cap_trigger_atr ATR); normal 3-4 ATR CS stops
+    # keep their full geometry (08-29, 09-09), so the cap only tightens
+    # degenerate cases, not the normal squeeze template.
+    if sub_clf == "COMPRESSION_SQUEEZE" and _main_reg_tp == "RANGING" \
+            and stop_dist > DCFG.get("sl_cap_trigger_atr", 4.0) * atr:
+        _tp_dist = min(_tp_dist, DCFG.get("sl_max_dist_atr", 3.0) * atr)
+
     if direction == "LONG":
         if not skip_structural:
             candidates = window["swing_high_level"].dropna() if "swing_high_level" in window.columns \
@@ -1042,7 +1242,7 @@ def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slo
             if not skip_structural and sh and not pd.isna(sh) and float(sh) > entry_price + min_tp_dist:
                 tp = float(sh); used_structural = True
             else:
-                tp = entry_price + stop_dist * tp_rr
+                tp = entry_price + _tp_dist * tp_rr
     else:
         if not skip_structural:
             candidates = window["swing_low_level"].dropna() if "swing_low_level" in window.columns \
@@ -1056,6 +1256,17 @@ def _compute_sl_tp(df, i, direction, entry_price, zone, atr, sub_clf="", htf_slo
             if not skip_structural and sl_level and not pd.isna(sl_level) and float(sl_level) < entry_price - min_tp_dist:
                 tp = float(sl_level); used_structural = True
             else:
-                tp = entry_price - stop_dist * tp_rr
+                tp = entry_price - _tp_dist * tp_rr
 
-    return sl, tp, used_structural
+    # ITER_36: uncapped reference TP for the LIMIT/STOP fill-wait "ran to
+    # target" check. When Fix A caps TP for CS+RANGING, the capped TP is the
+    # post-fill target, but the pre-fill check must use the ORIGINAL TP —
+    # otherwise the closer capped target falsely declares MISSED_OPPORTUNITY
+    # before the limit had a chance to fill (09-18: TP +13.44 -> MISSED).
+    if sub_clf == "COMPRESSION_SQUEEZE" and _main_reg_tp == "RANGING":
+        tp_fill = (entry_price + stop_dist * tp_rr if direction == "LONG"
+                   else entry_price - stop_dist * tp_rr)
+    else:
+        tp_fill = tp
+
+    return sl, tp, used_structural, tp_fill

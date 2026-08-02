@@ -1,0 +1,69 @@
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-07-21 -> 2024-10-16
+============================================================
+Primary TF: 5754 bars  [2024-07-22 08:00:00+00:00 -> 2024-10-16 23:45:00+00:00]
+HTF:        1449 bars  [2024-07-21 22:00:00+00:00 -> 2024-10-16 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+========== LOSS EXECUTION DETAILS ==========
+===== 2024-09-24 LONG bar=4248 =====
+  actual_entry=2636.6201 fill_delay=0 outcome=SL pnl=-9.86 mfe=3.39 mae=-13.81 bars=12
+  atr=2.21 stop_dist=13.13 | timing=0.85
+  plan: type=MARKET entry=2636.60 zone=[2636.93,2636.27] r=0.569 c=0.646
+  reasoning: Continuation probability 65% is dominant over retracement 57%. The setup is showing strong directional energy — waiting risks missing the move. Enter at market immediately. | Retracement factors: [displacement=0.51, mean_distance=0.98, momentum_fade=0.57, deceleration=0.00, atr_extension=0.91] | Continuation factors: [displacement=0.51, expansion=0.70, bos_strength=1.00, compression_release=1.00, slope_z=0.80]
+  timing=0.85 disp=0.00 price_pos20=0.00 price_pos50=0.00 bb_width=0.00 lr_slope_z=0.00
+===== 2024-10-04 SHORT bar=4984 =====
+  actual_entry=2663.45998 fill_delay=0 outcome=SL pnl=-1.08 mfe=0.31 mae=-2.01 bars=2
+  atr=1.89 stop_dist=1.42 | timing=0.85
+  plan: type=MARKET entry=2663.48 zone=[2663.76,2663.20] r=0.463 c=0.472
+  reasoning: Continuation probability 47% is dominant over retracement 46%. The setup is showing strong directional energy — waiting risks missing the move. Enter at market immediately. | Retracement factors: [displacement=0.90, mean_distance=0.22, momentum_fade=0.21, deceleration=0.07, atr_extension=1.65] | Continuation factors: [displacement=0.90, expansion=0.26, bos_strength=0.00, compression_release=0.00, slope_z=1.20]
+  timing=0.85 disp=0.00 price_pos20=0.00 price_pos50=0.00 bb_width=0.00 lr_slope_z=0.00
+===== 2024-10-05 LONG bar=5046 =====
+  actual_entry=2649.69 fill_delay=12 outcome=SL pnl=-22.93 mfe=9.96 mae=-18.45 bars=120
+  atr=3.01 stop_dist=19.84 | timing=0.1
+  plan: type=LIMIT entry=2649.67 zone=[2650.42,2648.91] r=0.457 c=0.259
+  reasoning: Retracement probability 46% exceeds continuation probability 26%. Price is currently extended — a retrace to 2649.67 is the most likely path before the target is reached. Waiting improves risk-reward. | Retracement factors: [displacement=0.30, mean_distance=0.33, momentum_fade=0.59, deceleration=0.95, atr_extension=0.69] | Continuation factors: [displacement=0.30, expansion=0.23, bos_strength=0.00, compression_release=0.00, slope_z=-0.34]
+  timing=0.1 disp=0.00 price_pos20=0.00 price_pos50=0.00 bb_width=0.00 lr_slope_z=0.00
+===== 2024-10-08 LONG bar=5173 =====
+  actual_entry=2645.110088 fill_delay=0 outcome=SL pnl=-6.00 mfe=1.37 mae=-13.87 bars=5
+  atr=3.08 stop_dist=11.97 | timing=0.65
+  plan: type=MARKET entry=2645.09 zone=[2645.55,2644.63] r=0.493 c=0.342
+  reasoning: Continuation probability 34% is dominant over retracement 49%. The setup is showing strong directional energy — waiting risks missing the move. Enter at market immediately. | Retracement factors: [displacement=0.54, mean_distance=0.78, momentum_fade=0.22, deceleration=0.00, atr_extension=0.93] | Continuation factors: [displacement=0.54, expansion=0.26, bos_strength=0.00, compression_release=0.00, slope_z=0.77]
+  timing=0.65 disp=0.00 price_pos20=0.00 price_pos50=0.00 bb_width=0.00 lr_slope_z=0.00
+===== 2024-10-14 SHORT bar=5525 =====
+  actual_entry=2647.65 fill_delay=2 outcome=SL pnl=-17.97 mfe=-0.08 mae=-19.08 bars=16
+  atr=2.20 stop_dist=15.88 | timing=0.9
+  plan: type=LIMIT entry=2647.67 zone=[2648.22,2647.12] r=0.647 c=0.675
+  reasoning: Retracement probability 65% exceeds continuation probability 67%. Price is currently extended — a retrace to 2647.67 is the most likely path before the target is reached. Waiting improves risk-reward. | Retracement factors: [displacement=0.91, mean_distance=0.82, momentum_fade=0.23, deceleration=0.00, atr_extension=1.75] | Continuation factors: [displacement=0.91, expansion=0.73, bos_strength=0.00, compression_release=0.00, slope_z=-1.87]
+  timing=0.9 disp=0.00 price_pos20=0.00 price_pos50=0.00 bb_width=0.00 lr_slope_z=0.00
+
+========== FIX SAFETY SCANS ==========
+--- Scan A: extreme-expansion exhaustion (cond 1 LONG / cond 11 SHORT) in both sets ---
+--- Scan B: SHORT trades with SSL sweeps in both sets ---
+  2024-10-14 SHORT bar=5525 sweep=SSL_SWING_LOW reclaim=True rej_l=0.71 rej_s=0.82 liq_l=1.00 liq_s=0.25 htf=0.103 struct=DOWNTREND_LH_LL | out=SL pnl=-17.97 cf_pnl=19.82
+--- Scan C: sweep_reclaim trades + exec type (force-MARKET risk) ---
+  2024-09-10 LONG bar=4888 sweep=BSL_SWING_HIGH exec=MARKET out=TP pnl=13.53 rej_dir=0.60 acc_dir=0.19
+  2024-09-11 LONG bar=4983 sweep=BSL_SWING_HIGH exec=LIMIT out=TP pnl=8.83 rej_dir=0.38 acc_dir=0.52
+  2024-09-13 LONG bar=5164 sweep=SSL_SWING_LOW exec=MARKET out=TP pnl=45.74 rej_dir=0.93 acc_dir=0.36
+  2024-09-17 SHORT bar=5348 sweep=BSL_SESSION_HIGH exec=MARKET out=TP pnl=4.46 rej_dir=0.74 acc_dir=0.09
+  2024-09-20 LONG bar=4050 sweep=BSL_SWING_HIGH exec=MARKET out=TP pnl=36.20 rej_dir=0.76 acc_dir=0.31
+  2024-09-23 SHORT bar=4165 sweep=BSL_PDH exec=MARKET out=TP pnl=2.10 rej_dir=0.69 acc_dir=0.74
+  2024-09-26 LONG bar=4439 sweep=SSL_SWING_LOW exec=MARKET out=TP pnl=3.32 rej_dir=0.57 acc_dir=0.58
+  2024-09-30 SHORT bar=4608 sweep=BSL_SESSION_HIGH exec=MARKET out=TP pnl=13.17 rej_dir=0.91 acc_dir=0.39
+  2024-10-04 SHORT bar=4984 sweep=BSL_SWING_HIGH exec=MARKET out=SL pnl=-1.08 rej_dir=0.93 acc_dir=0.24
+  2024-10-14 SHORT bar=5525 sweep=SSL_SWING_LOW exec=LIMIT out=SL pnl=-17.97 rej_dir=0.82 acc_dir=0.34

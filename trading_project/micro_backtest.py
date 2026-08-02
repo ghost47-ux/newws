@@ -36,13 +36,24 @@ RESULTS_DIR = Path(__file__).parent / "trading_engine" / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def run_micro_backtest(start: str, end: str, limit: int = 20, top_n_candidates: int = 5):
-    df, htf_slope_series = prepare_data(start, end)
+def run_micro_backtest(start: str, end: str, limit: int = 20, top_n_candidates: int = 5,
+                       lookback_days: int = 60):
+    # ITER_35: Warmup lookback. The full backtest loads from INSAMPLE_START
+    # (2024-01-01) so the regime/perception layers always have real history
+    # before the first traded day. The micro harness previously loaded data
+    # STARTING at the window start — the first day (08-26) had ZERO lookback,
+    # every bar was INSUFFICIENT_HISTORY/WARMUP with neutral 0.5 features,
+    # and the degenerate perfect score produced LONG MARKET -33.92. Load from
+    # (start - lookback_days) and trade only days >= start, mirroring the
+    # full backtest.
+    load_start = (pd.Timestamp(start) - pd.Timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    df, htf_slope_series = prepare_data(load_start, end)
 
     if "datetime" not in df.columns:
         df = df.reset_index()
     df["_date"] = pd.to_datetime(df["datetime"]).dt.date
-    days = sorted(df["_date"].unique())
+    start_date = pd.Timestamp(start).date()
+    days = sorted(d for d in df["_date"].unique() if d >= start_date)
 
     planner = ExecutionPlanner()
     backtester = ExecutionBacktester()

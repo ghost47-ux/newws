@@ -1,0 +1,66 @@
+............F                                                            [100%]
+================================== FAILURES ===================================
+_ ScoringConflictTest.test_strong_rejection_with_poor_acceptance_and_weak_structure_fades_current_side _
+
+self = <test_scoring_conflict.ScoringConflictTest testMethod=test_strong_rejection_with_poor_acceptance_and_weak_structure_fades_current_side>
+
+    def test_strong_rejection_with_poor_acceptance_and_weak_structure_fades_current_side(self):
+        df = pd.DataFrame({
+            "close": [100.0],
+            "atr": [1.0],
+            "price_pos_50": [0.78],
+            "price_pos_20": [0.84],
+        })
+        scorer = DynamicOpportunityScorer(
+            df,
+            sub_classifier="BALANCED_ROTATION",
+            htf_slope_pct=0.80,
+            main_regime="RANGING",
+        )
+    
+        scorer.behavior.score = lambda df, i: {
+            "rejection_long": 0.78,
+            "rejection_short": 0.20,
+            "acceptance_long": 0.30,
+            "acceptance_short": 0.18,
+            "momentum_long": 0.62,
+            "momentum_short": 0.28,
+            "exhaustion_long": 0.25,
+            "exhaustion_short": 0.55,
+            "compression_long": 0.30,
+            "compression_short": 0.70,
+            "expansion_long": 0.30,
+            "expansion_short": 0.60,
+            "timing_score": 0.55,
+            "rejection_label": "STRONG_BULLISH_REJECTION",
+            "acceptance_label": "",
+            "momentum_label": "",
+            "exhaustion_label": "",
+            "compression_label": "",
+            "expansion_label": "",
+        }
+        scorer.liquidity.score_bar = lambda df, i: {
+            "liq_long": 0.35,
+            "liq_short": 0.35,
+            "sweep_reclaim": False,
+            "sweep_type": "NONE",
+        }
+        scorer.structure.score_bar = lambda df, i: {
+            "struct_long": 0.24,
+            "struct_short": 0.22,
+            "loc_resist": 0.20,
+            "loc_support": 0.20,
+            "fvg_long": 0.22,
+            "fvg_short": 0.22,
+            "struct_label": "WEAK_STRUCTURE",
+        }
+    
+        long_score, short_score, detail = scorer._score_bar(0)
+    
+>       self.assertGreater(short_score, long_score)
+E       AssertionError: 0.22067305827645062 not greater than 0.3343531186006827
+
+tests\test_scoring_conflict.py:111: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_scoring_conflict.py::ScoringConflictTest::test_strong_rejection_with_poor_acceptance_and_weak_structure_fades_current_side
+1 failed, 12 passed in 10.76s

@@ -1,0 +1,42 @@
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-07-21 -> 2024-10-16
+============================================================
+Primary TF: 5754 bars  [2024-07-22 08:00:00+00:00 -> 2024-10-16 23:45:00+00:00]
+HTF:        1449 bars  [2024-07-21 22:00:00+00:00 -> 2024-10-16 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+
+===== 2024-10-08 day_htf=0.295 sub=COMPRESSION_SQUEEZE main=RANGING =====
+  OVERRIDE: dir=SHORT bar=5158 score=0.488 rej_l=0.03 rej_s=0.52 acc_l=0.37 acc_s=0.64 htf=0.295 struct=MIXED_STRUCTURE sub=COMPRESSION_SQUEEZE cond=11 -> exhausted=True opp=(LONG bar=5173 tr=0.353)
+  SELECTED: LONG bar=5173 entry=2645.09 sl=2633.12 tp=2649.64 flip=True det=? tr=0.000
+
+===== 2024-10-14 day_htf=0.103 sub=ACCELERATING main=TRENDING_UP =====
+  OVERRIDE: dir=SHORT bar=5525 score=0.695 rej_l=0.71 rej_s=0.82 acc_l=0.22 acc_s=0.34 htf=0.103 struct=DOWNTREND_LH_LL sub=ACCELERATING cond=0 -> exhausted=False opp=None
+  SELECTED: SHORT bar=5525 entry=2646.15 sl=2662.03 tp=2632.11 flip=False det=? tr=0.000
+
+===== 2024-10-04 day_htf=0.180 sub=COMPRESSION_SQUEEZE main=RANGING =====
+  OVERRIDE: dir=SHORT bar=4984 score=0.478 rej_l=0.32 rej_s=0.93 acc_l=0.27 acc_s=0.24 htf=0.180 struct=MIXED_STRUCTURE sub=COMPRESSION_SQUEEZE cond=0 -> exhausted=False opp=None
+  SELECTED: SHORT bar=4984 entry=2663.48 sl=2664.90 tp=2662.94 flip=False det=? tr=0.000
+
+===== 2024-10-05 day_htf=0.539 sub=BALANCED_ROTATION main=RANGING =====
+  OVERRIDE: dir=LONG bar=5046 score=0.629 rej_l=0.85 rej_s=0.09 acc_l=0.49 acc_s=0.10 htf=0.539 struct=MIXED_STRUCTURE sub=BALANCED_ROTATION cond=0 -> exhausted=False opp=None
+  SELECTED: LONG bar=5046 entry=2651.19 sl=2631.35 tp=2661.11 flip=False det=? tr=0.000
+
+===== 2024-09-24 day_htf=0.705 sub=COMPRESSION_SQUEEZE main=RANGING =====
+  OVERRIDE: dir=LONG bar=4248 score=0.538 rej_l=0.86 rej_s=0.23 acc_l=0.57 acc_s=0.20 htf=0.705 struct=BOS_BULLISH sub=COMPRESSION_SQUEEZE cond=0 -> exhausted=False opp=None
+  SELECTED: LONG bar=4248 entry=2636.60 sl=2623.47 tp=2641.59 flip=False det=? tr=0.000

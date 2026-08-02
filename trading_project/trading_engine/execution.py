@@ -87,6 +87,7 @@ class ExecutionPlan:
     # Risk parameters (inherited from analysis engine, may be tightened here)
     stop_loss:   float = 0.0
     take_profit: float = 0.0
+    tp_fill_wait: float = 0.0   # uncapped reference TP for pre-fill "ran to target" check
 
     # Narrative
     reasoning:               str  = ""
@@ -183,6 +184,15 @@ class ExecutionPlanner:
         #
         # Fix: When HTF STRONGLY confirms the flip direction (>0.60 for LONG,
         # <0.40 for SHORT), force MARKET entry.
+        # ITER_34 NOTE (reverted to HTF-conditional): an earlier ITER_34 change
+        # forced MARKET for ALL exhaustion-flipped trades unconditionally. This
+        # made 08-26 worse (flipped LONG→SHORT by the HTF-contradiction cond 5,
+        # then MARKET entered and hit SL -2.47; the HTF-conditional LIMIT kept it
+        # at $0 UNFILLED). Flips driven by PURE HTF contradiction (cond 5/16) can
+        # be wrong, so unconditional MARKET is unsafe. The genuine flip evidence
+        # (cond 32/33 extreme opposite rejection) is handled by the ITER_34
+        # move-already-running block below, and INSUFFICIENT_HISTORY sessions no
+        # longer flip at all (opportunity.py).
         if trade.get("exhaustion_flipped", False):
             _htf_flip = float(trade.get("htf_slope", 0.5))
             if (direction == "LONG" and _htf_flip > 0.60) or (direction == "SHORT" and _htf_flip < 0.40):
@@ -221,6 +231,63 @@ class ExecutionPlanner:
                 l_score *= 0.10  # LIMIT would wait for retrace in wrong direction
                 m_score *= 0.10  # MARKET would enter at close in wrong direction
                 s_score *= 2.0   # STOP requires confirmation before entering
+
+        # ── ITER_34: Move-already-running guard — force MARKET ──────────────────
+        # Micro-set analysis (08-30, 09-02, 09-04, 09-06, 09-11): LIMIT was
+        # chosen because r_prob modestly exceeded c_prob, but the move was
+        # ALREADY running — the limit never filled (MISSED_OPPORTUNITY/
+        # UNFILLED, $0) while price ran to TP. Three evidence classes:
+        #   1. Extreme trade-direction rejection (rej>=0.88): the bar violently
+        #      rejected the opposite side, so price runs away from any retrace
+        #      (08-30 rej_s=0.94, 09-02 rej_l=0.88, 09-06 rej_l=0.91). Guarded
+        #      against genuine pullback candidates by requiring weak acceptance
+        #      OR momentum confirming the direction, AND excluding opposing
+        #      structure/momentum (09-03: BOS_BEARISH + BEARISH mom on a LONG
+        #      retraced fine — LIMIT was correct there).
+        #   2. Confirmed directional bar (acc>=0.65 + momentum + expansion all
+        #      in the trade direction): the bar itself proves the move is in
+        #      flight (09-04: acc_s=0.72, BEARISH_MOMENTUM_STRONG,
+        #      BEARISH_EXPANSION).
+        # ITER_34 ROUND 2: the continuation-dominant rule (c_prob >= r_prob
+        # + 0.05) was REMOVED — it backfired on 09-11 (c=0.69 vs r=0.59 forced
+        # MARKET, but the retracement DID come and the trade hit SL -1.72;
+        # the original LIMIT was only MISSED at $0). c_prob is not reliable
+        # enough to force a market entry on a 0.05 margin. Only the two
+        # bar-evidence classes above force MARKET now.
+        # This is an ENTRY-TYPE refinement, NOT suppression: the trade is still
+        # taken in the same direction, just entered at the market instead of
+        # waiting for a pullback the evidence says will not come. Exhaustion-
+        # detected trades (direction suspect) keep the ITER_31 STOP logic above.
+        # Gated on timing >= 0.20 so this block never overrides the ITER_26
+        # dead-zone execution penalty (which de-prioritises all execution types
+        # below timing 0.20); dead-zone days keep their low-confidence handling.
+        _timing_34 = float(trade.get("timing", 0.5))
+        if not trade.get("exhaustion_detected", False) and _timing_34 >= 0.20:
+            _itt_dir = direction
+            _rej_dir = trade.get("rejection_long", 0.0) if _itt_dir == "LONG" else trade.get("rejection_short", 0.0)
+            _acc_dir = trade.get("acceptance_long", 0.0) if _itt_dir == "LONG" else trade.get("acceptance_short", 0.0)
+            _mom_lbl_34 = str(trade.get("momentum_label", "")).upper()
+            _exp_lbl_34 = str(trade.get("expansion_label", "")).upper()
+            _struct_34  = str(trade.get("struct_label", "")).upper()
+            _mom_conf_34 = ("BULLISH" in _mom_lbl_34) if _itt_dir == "LONG" else ("BEARISH" in _mom_lbl_34)
+            _exp_conf_34 = ("BULLISH" in _exp_lbl_34) if _itt_dir == "LONG" else ("BEARISH" in _exp_lbl_34)
+            _opp_struct_34 = ("BOS_BEARISH" in _struct_34) if _itt_dir == "LONG" else ("BOS_BULLISH" in _struct_34)
+            _opp_mom_34    = ("BEARISH" in _mom_lbl_34) if _itt_dir == "LONG" else ("BULLISH" in _mom_lbl_34)
+
+            _running_rejection = (
+                _rej_dir >= 0.88
+                and (_acc_dir < 0.55 or _mom_conf_34)
+                and not (_opp_struct_34 or _opp_mom_34)
+            )
+            _confirmed_directional = (
+                _acc_dir >= 0.65 and _mom_conf_34 and _exp_conf_34 and not _opp_struct_34
+            )
+
+            if _running_rejection or _confirmed_directional:
+                # The move is in flight: enter at the market, do not wait.
+                l_score = 0.0
+                m_score = 1.0
+                s_score = 0.0
 
         # ── ITER_28: Minimum confidence threshold ───────────────────────────
         # When all execution scores are very low (<0.02), force STOP entry.
@@ -275,6 +342,7 @@ class ExecutionPlanner:
             alternative_condition = alt_cond,
             stop_loss           = sl,
             take_profit         = tp,
+            tp_fill_wait        = trade.get("tp_fill_wait", tp),
             reasoning           = reasoning,
             retracement_factors = r_factors,
             continuation_factors= c_factors,
@@ -1997,6 +2065,7 @@ class ExecutionBacktester:
         direction = trade["direction"]
         sl        = plan.stop_loss
         tp        = plan.take_profit
+        tp_fill   = getattr(plan, "tp_fill_wait", 0.0) or plan.take_profit
         slip      = BT_CFG["slippage_pips"] * BT_CFG["pip_value"]
         unit      = BT_CFG["contract_units"]
         size      = trade["position_size"]
@@ -2019,9 +2088,24 @@ class ExecutionBacktester:
         elif exec_type == "LIMIT":
             limit_price = plan.entry_price
             actual_entry, fill_bar, filled, missed = self._wait_for_fill_limit(
-                df, i + 1, direction, limit_price, tp, sl, close_utc, entry_day
+                df, i + 1, direction, limit_price, tp_fill, sl, close_utc, entry_day
             )
             if filled:
+                # ITER_36 (10-05): re-anchor SL/TP to the actual fill when it
+                # improves on the analysis close. Previously SL/TP stayed
+                # anchored to the analysis entry, so a BETTER limit fill made
+                # TP mathematically out of reach (10-05: LONG filled 1.50
+                # lower at 2649.69 vs analysis 2651.19; TP distance became
+                # 11.42 while MFE was only +9.96 → SL despite a correct
+                # direction). Shifting SL/TP by the fill delta preserves the
+                # planned risk geometry from the REAL entry. Applied only on
+                # favorable fills (LONG: filled lower; SHORT: filled higher);
+                # a worse fill (STOP slippage) leaves geometry unchanged, so
+                # no TP winner can regress.
+                _fdelta = actual_entry - float(df["close"].iloc[i])
+                if (direction == "LONG" and _fdelta < 0.0) or (direction == "SHORT" and _fdelta > 0.0):
+                    sl = sl + _fdelta
+                    tp = tp + _fdelta
                 result = self._run_simulation(
                     df, fill_bar + 1, direction, actual_entry, sl, tp, size, unit
                 )
@@ -2031,7 +2115,7 @@ class ExecutionBacktester:
             elif missed:
                 # Target reached before limit filled = missed opportunity
                 missed_pnl = self._missed_opportunity_pnl(
-                    float(df["close"].iloc[i]), tp, direction, size, unit
+                    float(df["close"].iloc[i]), tp_fill, direction, size, unit
                 )
                 return self._build_unfilled(trade, plan, "LIMIT", "MISSED_OPPORTUNITY",
                                             opportunity_pnl=missed_pnl,
@@ -2044,9 +2128,24 @@ class ExecutionBacktester:
         else:
             trigger_price = plan.entry_price
             actual_entry, fill_bar, filled, missed = self._wait_for_fill_stop(
-                df, i + 1, direction, trigger_price, tp, sl, close_utc, entry_day
+                df, i + 1, direction, trigger_price, tp_fill, sl, close_utc, entry_day
             )
             if filled:
+                # ITER_36 (10-05): re-anchor SL/TP to the actual fill when it
+                # improves on the analysis close. Previously SL/TP stayed
+                # anchored to the analysis entry, so a BETTER limit fill made
+                # TP mathematically out of reach (10-05: LONG filled 1.50
+                # lower at 2649.69 vs analysis 2651.19; TP distance became
+                # 11.42 while MFE was only +9.96 → SL despite a correct
+                # direction). Shifting SL/TP by the fill delta preserves the
+                # planned risk geometry from the REAL entry. Applied only on
+                # favorable fills (LONG: filled lower; SHORT: filled higher);
+                # a worse fill (STOP slippage) leaves geometry unchanged, so
+                # no TP winner can regress.
+                _fdelta = actual_entry - float(df["close"].iloc[i])
+                if (direction == "LONG" and _fdelta < 0.0) or (direction == "SHORT" and _fdelta > 0.0):
+                    sl = sl + _fdelta
+                    tp = tp + _fdelta
                 result = self._run_simulation(
                     df, fill_bar + 1, direction, actual_entry, sl, tp, size, unit
                 )
@@ -2055,7 +2154,7 @@ class ExecutionBacktester:
                                           fill_bar=fill_bar, fill_delay=fill_bar - i)
             elif missed:
                 missed_pnl = self._missed_opportunity_pnl(
-                    float(df["close"].iloc[i]), tp, direction, size, unit
+                    float(df["close"].iloc[i]), tp_fill, direction, size, unit
                 )
                 return self._build_unfilled(trade, plan, "STOP", "MISSED_OPPORTUNITY",
                                             opportunity_pnl=missed_pnl,

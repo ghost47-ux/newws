@@ -1,0 +1,40 @@
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:479: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bull"] = bos_bull
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:480: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["bos_bear"] = bos_bear
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:481: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["mss"]      = mss_series
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\perception.py:495: PerformanceWarning: DataFrame is highly fragmented.  This is usually the result of calling `frame.insert` many times, which has poor performance.  Consider joining all columns at once using pd.concat(axis=1) instead. To get a de-fragmented frame, use `newframe = frame.copy()`
+  df["retracement_depth"] = (
+C:\Users\DELL\Desktop\reacts-\trading_project\trading_engine\regime.py:151: FutureWarning: Downcasting object dtype arrays on .fillna, .ffill, .bfill is deprecated and will change in a future version. Call result.infer_objects(copy=False) instead. To opt-in to the future behavior, set `pd.set_option('future.no_silent_downcasting', True)`
+  prev_was_ret  = is_retracement.shift(1).fillna(False)
+
+============================================================
+DATA LOADER — XAU/USD
+Range: 2024-07-20 -> 2024-09-18
+============================================================
+Primary TF: 3946 bars  [2024-07-20 00:00:00+00:00 -> 2024-09-18 23:45:00+00:00]
+HTF:        989 bars  [2024-07-21 22:00:00+00:00 -> 2024-09-18 23:00:00+00:00]
+  Building perception layer ...
+  Building regime layer ...
+  Loading 4H and 5M timeframes for MTF engine ...
+  [WARN] MTF engine skipped: [Errno 2] No such file or directory: 'attached_assets/cache/XAU_USD_4h_2024-01-01_2026-06-01.csv' — continuing without MTF columns.
+  Computing HTF slope context ...
+=== FIX B: 09-11 ===
+exhausted bar (SHORT capitulation): 3433 10:45
+far flip target LONG: bar 3455 16:15 tr=0.448
+same-bar synthetic at 3433: dir=LONG score=0.558 tr=0.554
+  FAR flip   -> LIMIT SL pnl=-11.83
+  SYNTHETIC  -> LIMIT TP pnl=6.12
+
+=== FIX C: 09-18 ===
+selected SHORT: bar 3909 14:45 tr=0.816
+  struct=UPTREND_HH_HL sweep=SSL_PDL reclaim=True liq_l=1.00 liq_s=0.48
+best opposite LONG: bar 3902 13:00 tr=0.561
+same-bar synthetic at 3909: dir=LONG score=0.444 tr=0.678
+  OPPOSITE-cand flip (LONG@3902) -> LIMIT TP pnl=6.67
+  SAME-BAR synth (LONG@3909) -> LIMIT TP pnl=1.35
+
+=== FIX A: 08-26 with lookback ===
+  trade: SHORT bar 2338 10:30
+  -> MARKET TP pnl=1.32

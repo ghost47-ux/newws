@@ -371,10 +371,25 @@ class DynamicOpportunityScorer:
             str_l < 0.32 or str_s < 0.32
         )
         if sw_reclaim:
+            # ── ITER_34: Fake-reclaim guard ──────────────────────────────────
+            # A sweep+reclaim is only genuine when the signal bar itself closes
+            # in the reclaim direction. If the bar's expansion label contradicts
+            # the sweep (e.g. BEARISH_EXPANSION on a bullish SSL sweep — the bar
+            # closed AGAINST the reclaim), the "reclaim" is a stop-grab: price
+            # swept the level and reversed. Root cause (08-27 bar 107): SSL
+            # sweep+reclaim but BEARISH_MOMENTUM_STRONG + BEARISH_EXPANSION +
+            # acc_s=0.63 > acc_l=0.23 — the sweep boost forced a LONG that lost;
+            # the genuine SSL_PDL reclaim bar 115 (BULLISH_EXPANSION, acc_l=0.58)
+            # was the correct trade and hit TP. A fake reclaim is treated exactly
+            # like a weak-structure trap: the sweep bias is dampened instead of
+            # boosted, letting the other side compete.
             if liq_l >= liq_s:   # bullish sweep+reclaim (SSL swept — sell-side liquidity)
-                if weak_structure_context:
-                    # A sweep+reclaim into weak structure is often a trap rather than a clean
-                    # continuation. Dampen the sweep bias and let the other side compete.
+                _fake_reclaim = "BEARISH" in str(beh.get("expansion_label", "")).upper()
+                if weak_structure_context or _fake_reclaim:
+                    # A sweep+reclaim into weak structure, or whose bar closed
+                    # against the reclaim, is a trap rather than a clean
+                    # continuation. Dampen the sweep bias and let the other side
+                    # compete.
                     score_long  = float(np.clip(score_long  * 0.82, 0.0, 1.0))
                     score_short = float(np.clip(score_short * 1.10, 0.0, 1.0))
                 elif htf >= 0.42:
@@ -388,7 +403,8 @@ class DynamicOpportunityScorer:
                     score_short = float(np.clip(score_short * 1.15, 0.0, 1.0))
                     score_long  = float(np.clip(score_long  * 0.72, 0.0, 1.0))
             else:                # bearish sweep+reclaim (BSL swept — buy-side liquidity)
-                if weak_structure_context:
+                _fake_reclaim = "BULLISH" in str(beh.get("expansion_label", "")).upper()
+                if weak_structure_context or _fake_reclaim:
                     score_short = float(np.clip(score_short * 0.82, 0.0, 1.0))
                     score_long  = float(np.clip(score_long  * 1.10, 0.0, 1.0))
                 elif htf <= 0.58:
